@@ -53,6 +53,7 @@ class Identifier(FhirModel):
 
 
 class Entry(FhirModel):
+    full_url: str | None = None
     resource: dict
 
 
@@ -107,6 +108,33 @@ class AllergyIntolerance(FhirModel):
     note: list[Annotation] = []
 
 
+# R4 bundles (the ABDM profiles Vaarta publishes) name a few fields differently from R5; they are read as R5 here.
+def r4_medication(data):
+    """R4 names the drug in medicationCodeableConcept or medicationReference; R5 in medication."""
+    if not isinstance(data, dict) or "medication" in data:
+        return data
+    if (concept := data.get("medicationCodeableConcept")) is not None:
+        return {**data, "medication": {"concept": concept}}
+    reference = data.get("medicationReference")
+    if isinstance(reference, dict) and reference.get("display"):
+        return {**data, "medication": {"concept": {"text": reference["display"]}}}
+    return data
+
+
+def r4_reason(data):
+    """R4 reasonCode is a list of CodeableConcept; R5 reason wraps each in a CodeableReference."""
+    if not isinstance(data, dict) or "reason" in data or "reasonCode" not in data:
+        return data
+    return {**data, "reason": [{"concept": c} for c in data["reasonCode"] or []]}
+
+
+def r4_concept(value):
+    """An R4 CodeableConcept where R5 expects a CodeableReference."""
+    if isinstance(value, dict) and "concept" not in value and "reference" not in value:
+        return {"concept": value}
+    return value
+
+
 class Dosage(FhirModel):
     text: str | None = None
     additional_instruction: list[CodeableConcept] = []
@@ -121,6 +149,11 @@ class MedicationStatement(FhirModel):
     dosage: list[Dosage] = []
     note: list[Annotation] = []
 
+    @model_validator(mode="before")
+    @classmethod
+    def from_r4(cls, data):
+        return r4_reason(r4_medication(data))
+
 
 class MedicationRequest(FhirModel):
     status: str | None = None
@@ -128,6 +161,16 @@ class MedicationRequest(FhirModel):
     medication: CodeableReference
     dosage_instruction: list[Dosage] = []
     note: list[Annotation] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_r4(cls, data):
+        return r4_medication(data)
+
+
+class ObservationComponent(FhirModel):
+    code: CodeableConcept
+    value_quantity: Quantity | None = None
 
 
 class Observation(FhirModel):
@@ -139,6 +182,7 @@ class Observation(FhirModel):
     effective_date_time: str | None = None
     interpretation: list[CodeableConcept] = []
     note: list[Annotation] = []
+    component: list[ObservationComponent] = []
 
 
 class ServiceRequest(FhirModel):
@@ -146,6 +190,13 @@ class ServiceRequest(FhirModel):
     category: list[CodeableConcept] = []
     code: CodeableReference
     note: list[Annotation] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_r4(cls, data):
+        if isinstance(data, dict) and "code" in data:
+            return {**data, "code": r4_concept(data["code"])}
+        return data
 
 
 class CommunicationPayload(FhirModel):
@@ -183,3 +234,18 @@ class Immunization(FhirModel):
 class Procedure(FhirModel):
     code: CodeableConcept
     note: list[Annotation] = []
+
+
+class Reference(FhirModel):
+    reference: str | None = None
+
+
+class CompositionSection(FhirModel):
+    title: str | None = None
+    code: CodeableConcept | None = None
+    entry: list[Reference] = []
+    section: list["CompositionSection"] = []
+
+
+class Composition(FhirModel):
+    section: list[CompositionSection] = []

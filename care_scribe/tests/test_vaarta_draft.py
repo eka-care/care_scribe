@@ -1,0 +1,641 @@
+import copy
+import json
+from datetime import UTC, date, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from care.emr.models import Questionnaire
+from care.emr.models.activity_definition import ActivityDefinition
+from care.utils.tests.base import CareAPITestBase
+from model_bakery import baker
+
+from care_scribe.fhir import request as fhir
+from care_scribe.vaarta_draft import (
+    ALLERGIES,
+    AGE,
+    ASSESSMENT,
+    CHIEF_COMPLAINT,
+    NOTES,
+    PAST_MEDICAL_HISTORY,
+    PATIENT_NAME,
+    PRESCRIBED_INVESTIGATIONS,
+    PRESCRIBED_MEDICATIONS,
+    build_answers,
+    draft_responses,
+    save_draft,
+)
+
+FOLLOW_UP = "Q_9c12ed82"
+ADVICE = "Q_285314ef"
+REVIEW_OF_SYSTEMS = "Q_464bfb43"
+PHYSICAL_EXAMINATION = "Q_81b2efbf"
+SMOKING, SMOKING_DETAILS = "Q_e16f97c8", "Q_a032f049"
+ALCOHOL, ALCOHOL_DETAILS = "Q_fc46da05", "Q_ba446610"
+TOBACCO_CHEWING = "Q_510bc9ed"
+SYSTOLIC, DIASTOLIC = "Q_1a0cd393", "Q_eee2f463"
+FIXTURES = Path(__file__).parent / "fixtures"
+BUNDLE = json.loads((FIXTURES / "fhir_bundle.json").read_text())
+QUESTIONS = json.loads((FIXTURES / "nha_vtt_questions.json").read_text())
+SNOMED = "http://snomed.info/sct"
+PUBLISHED = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
+
+
+def found(_valueset, _slug, text):
+    """A terminology hit for every text, coded from the text itself."""
+    return [SimpleNamespace(system=SNOMED, code=f"code-{text}", display=text)]
+
+
+def medication_entry(**resource) -> dict:
+    """The fixture's first prescription, with fields replaced."""
+    entry = copy.deepcopy(
+        next(
+            e
+            for e in BUNDLE["entry"]
+            if e["resource"]["resourceType"] == "MedicationRequest"
+        )
+    )
+    entry["resource"].update(resource)
+    return entry
+
+
+def bundle(*entries: dict) -> fhir.Bundle:
+    return fhir.Bundle.model_validate(
+        {"resourceType": "Bundle", "id": "doc-1", "entry": list(entries)}
+    )
+
+
+@mock.patch("care_scribe.ingest.coding._search", side_effect=found)
+class VaartaDraftTests(CareAPITestBase):
+    def setUp(self):
+        super().setUp()
+        self.user = self.create_user()
+        self.facility = self.create_facility(user=self.user)
+        organization = self.create_facility_organization(facility=self.facility)
+        self.encounter = self.create_encounter(
+            patient=self.create_patient(),
+            facility=self.facility,
+            organization=organization,
+            encounter_class="amb",
+        )
+        self.questionnaire = Questionnaire.objects.create(
+            slug="nha-vtt",
+            title="Clinical Consultation Note",
+            version="1.0",
+            subject_type="encounter",
+            status="active",
+            questions=QUESTIONS,
+            questions_hash="test",
+        )
+        lookup = mock.patch("care_scribe.vaarta_draft.in_valueset", return_value=True)
+        self.in_valueset = lookup.start()
+        self.addCleanup(lookup.stop)
+        display = mock.patch(
+            "care_scribe.vaarta_draft.snomed_display",
+            return_value="Paracetamol 650 mg oral tablet",
+        )
+        display.start()
+        self.addCleanup(display.stop)
+
+    def answers(self, *bundles):
+        return build_answers(
+            list(bundles) or [fhir.Bundle.model_validate(BUNDLE)],
+            self.encounter,
+            self.user,
+            self.questionnaire,
+            PUBLISHED,
+        )
+
+    def test_conditions_go_to_assessment_and_past_history(self, _search):
+        answers = self.answers()
+
+        assessment = answers.rows[ASSESSMENT]
+        self.assertEqual(len(assessment), 6)
+        self.assertEqual({r["category"] for r in assessment}, {"encounter_diagnosis"})
+        self.assertEqual(
+            assessment[0]["code"],
+            {
+                "system": SNOMED,
+                "code": "code-Stable angina, exertional",
+                "display": "Stable angina, exertional",
+            },
+        )
+        self.assertEqual(assessment[0]["encounter"], str(self.encounter.external_id))
+        history = answers.rows[PAST_MEDICAL_HISTORY]
+        self.assertEqual(len(history), 9)
+        self.assertEqual({r["category"] for r in history}, {"chronic_condition"})
+
+    def test_condition_in_chief_complaints_section_is_a_chief_complaint(self, _search):
+        answers = self.answers(
+            bundle(
+                {
+                    "resource": {
+                        "resourceType": "Composition",
+                        "section": [
+                            {
+                                "title": "Chief complaints",
+                                "code": {"coding": [{"code": "422843007"}]},
+                                "entry": [{"reference": "urn:uuid:c1"}],
+                            }
+                        ],
+                    }
+                },
+                {
+                    "fullUrl": "urn:uuid:c1",
+                    "resource": {
+                        "resourceType": "Condition",
+                        "code": {"text": "Fever"},
+                    },
+                },
+            )
+        )
+
+        (row,) = answers.rows[CHIEF_COMPLAINT]
+        self.assertEqual(row["code"]["display"], "Fever")
+        self.assertEqual(row["category"], "problem_list_item")
+        self.assertEqual(row["verification_status"], "confirmed")
+        self.assertNotIn(NOTES, answers.texts)
+
+    def test_section_reference_matches_the_resource_id_without_a_full_url(
+        self, _search
+    ):
+        answers = self.answers(
+            bundle(
+                {
+                    "resource": {
+                        "resourceType": "Composition",
+                        "section": [
+                            {
+                                "code": {"coding": [{"code": "422843007"}]},
+                                "entry": [{"reference": "urn:uuid:c1"}],
+                            }
+                        ],
+                    }
+                },
+                {
+                    "resource": {
+                        "resourceType": "Condition",
+                        "id": "c1",
+                        "code": {"text": "Fever"},
+                    }
+                },
+            )
+        )
+
+        self.assertEqual(len(answers.rows[CHIEF_COMPLAINT]), 1)
+
+    def test_medications_are_prescription_rows_by_the_doctor(self, _search):
+        rows = self.answers().rows[PRESCRIBED_MEDICATIONS]
+
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(rows[0]["requester"]["id"], str(self.user.external_id))
+        self.assertEqual(rows[0]["medication"]["system"], SNOMED)
+        self.assertEqual(rows[0]["category"], "outpatient")
+        self.assertEqual(rows[0]["authored_on"], PUBLISHED.isoformat())
+        self.assertFalse(rows[0]["do_not_perform"])
+        self.assertTrue(rows[0]["dosage_instruction"])
+
+    def test_scribe_code_in_cares_valueset_is_kept(self, _search):
+        coded = {"coding": [{"system": SNOMED, "code": "vaarta-1"}], "text": "Ecosprin"}
+
+        (row,) = self.answers(
+            bundle(medication_entry(medication={"concept": coded}))
+        ).rows[PRESCRIBED_MEDICATIONS]
+
+        self.assertEqual(
+            row["medication"],
+            {"system": SNOMED, "code": "vaarta-1", "display": "Ecosprin"},
+        )
+        _search.assert_not_called()
+
+    def test_scribe_code_outside_cares_valueset_is_searched_by_name(self, _search):
+        # CARE rejects the submit for a code its valueset lacks.
+        self.in_valueset.return_value = False
+        coded = {"coding": [{"system": SNOMED, "code": "vaarta-1"}], "text": "Ecosprin"}
+
+        (row,) = self.answers(
+            bundle(medication_entry(medication={"concept": coded}))
+        ).rows[PRESCRIBED_MEDICATIONS]
+
+        self.assertEqual(row["medication"]["code"], "code-Ecosprin")
+
+    def test_india_brand_is_prescribed_as_its_international_generic(self, _search):
+        self.in_valueset.side_effect = lambda _slug, _system, code: code == "370151002"
+        dolo = {
+            "coding": [{"system": SNOMED, "code": "1148541000189109"}],
+            "text": "Dolo 650 mg oral tablet",
+        }
+
+        (row,) = self.answers(
+            bundle(medication_entry(medication={"concept": dolo}))
+        ).rows[PRESCRIBED_MEDICATIONS]
+
+        self.assertEqual(
+            row["medication"],
+            {
+                "system": SNOMED,
+                "code": "370151002",
+                "display": "Paracetamol 650 mg oral tablet",
+            },
+        )
+        self.assertTrue(
+            row["note"].startswith("Prescribed as: Dolo 650 mg oral tablet")
+        )
+
+    def test_india_brand_without_an_exact_generic_goes_to_notes_unsearched(
+        self, _search
+    ):
+        self.in_valueset.return_value = False
+        combo = {
+            "coding": [{"system": SNOMED, "code": "2123061000189107"}],
+            "text": "Maxclopar SP 100 mg + 325 mg + 15 mg oral tablet",
+        }
+
+        answers = self.answers(bundle(medication_entry(medication={"concept": combo})))
+
+        self.assertNotIn(PRESCRIBED_MEDICATIONS, answers.rows)
+        self.assertTrue(
+            any(
+                t.startswith("Prescribed Medications: Maxclopar SP")
+                for t in answers.texts[NOTES]
+            )
+        )
+        _search.assert_not_called()
+
+    def test_route_outside_cares_valueset_is_dropped_and_the_text_kept(self, _search):
+        self.in_valueset.side_effect = lambda slug, *_: slug != "system-route"
+
+        (row,) = self.answers(bundle(medication_entry())).rows[PRESCRIBED_MEDICATIONS]
+
+        (instruction,) = row["dosage_instruction"]
+        self.assertNotIn("route", instruction)
+        self.assertEqual(instruction["text"], "1 tablet, once daily at night, lifelong")
+
+    def test_allergy_needs_the_doctor_to_assess_criticality(self, _search):
+        (row,) = self.answers().rows[ALLERGIES]
+        self.assertEqual(row["category"], "medication")
+        self.assertEqual(row["criticality"], "unable_to_assess")
+
+    def test_vitals_fill_the_numbers_and_fahrenheit_becomes_celsius(self, _search):
+        numbers = self.answers().numbers
+
+        self.assertEqual(numbers["Q_a54e64ed"], 36.9)  # 98.4 °F
+        self.assertEqual(numbers["Q_83dacec9"], 88.0)
+        self.assertEqual((numbers["Q_1a0cd393"], numbers["Q_eee2f463"]), (150, 94))
+        self.assertEqual(numbers["Q_e9bc20c4"], 97.0)
+        self.assertEqual(numbers["Q_db9d322e"], 0)
+        self.assertIsInstance(numbers["Q_db9d322e"], int)
+
+    def test_vital_in_an_unknown_unit_goes_to_notes(self, _search):
+        answers = self.answers(
+            bundle(
+                {
+                    "resource": {
+                        "resourceType": "Observation",
+                        "category": [{"coding": [{"code": "vital-signs"}]}],
+                        "code": {"text": "Weight"},
+                        "valueQuantity": {"value": 180, "unit": "lb"},
+                    }
+                }
+            )
+        )
+        self.assertEqual(answers.numbers, {})
+        self.assertEqual(answers.texts[NOTES], ["Vital signs: Weight, 180"])
+
+    def test_headings_fill_the_question_with_that_text(self, _search):
+        texts = self.answers().texts
+
+        self.assertEqual(len(texts["Q_285314ef"]), 7)  # Advice
+        self.assertEqual(len(texts["Q_9c12ed82"]), 3)  # Follow-up
+        self.assertEqual(len(texts["Q_464bfb43"]), 7)  # Review of Systems
+        self.assertEqual(len(texts["Q_235dc216"]), 2)  # Prescribed Vaccinations
+        notes = texts[NOTES]
+        # Referral is a repeating group and History of Present Illness a group: both go to Notes.
+        self.assertTrue(any(t.startswith("Referral: ") for t in notes))
+        self.assertTrue(
+            any(t.startswith("History of Present Illness: ") for t in notes)
+        )
+
+    def test_order_without_an_activity_definition_goes_to_notes(self, _search):
+        answers = self.answers()
+
+        self.assertNotIn(PRESCRIBED_INVESTIGATIONS, answers.rows)
+        self.assertTrue(
+            any(
+                t.startswith("Investigation advice: Treadmill test (TMT),")
+                for t in answers.texts[NOTES]
+            )
+        )
+
+    def test_vtt1_diagnostic_procedure_order_is_investigation_advice(self, _search):
+        order = {
+            "resource": {
+                "resourceType": "ServiceRequest",
+                "id": "sr-1",
+                "status": "active",
+                "intent": "order",
+                "subject": {"reference": "urn:uuid:p"},
+                "category": [{"coding": [{"system": SNOMED, "code": "103693007"}]}],
+                "code": {
+                    "text": "White blood cell count",
+                    "coding": [{"system": SNOMED, "code": "767002"}],
+                },
+            }
+        }
+
+        notes = self.answers(bundle(order)).texts[NOTES]
+
+        self.assertIn("Investigation advice: White blood cell count", notes)
+
+    def test_order_with_a_facility_activity_definition_is_a_structured_row(
+        self, _search
+    ):
+        baker.make(
+            ActivityDefinition,
+            facility=self.facility,
+            slug="tmt",
+            title="Treadmill test",
+            classification="laboratory",
+            status="active",
+            latest=True,
+            code={
+                "system": SNOMED,
+                "code": "code-Treadmill test (TMT)",
+                "display": "TMT",
+            },
+            locations=[],
+        )
+
+        (row,) = self.answers().rows[PRESCRIBED_INVESTIGATIONS]
+
+        self.assertEqual(row["activity_definition"], "tmt")
+        self.assertEqual(row["service_request"]["category"], "laboratory")
+        self.assertEqual(
+            row["service_request"]["requester"]["id"], str(self.user.external_id)
+        )
+
+    def test_without_a_terminology_match_items_go_to_notes(self, _search):
+        _search.side_effect = lambda *_: []
+
+        answers = self.answers()
+
+        self.assertEqual(answers.rows, {})
+        self.assertTrue(
+            any(
+                t.startswith("Assessment: Stable angina, exertional,")
+                for t in answers.texts[NOTES]
+            )
+        )
+
+    def test_draft_is_what_cares_form_restores(self, _search):
+        answers = self.answers()
+        responses, unmatched = draft_responses(answers, self.questionnaire)
+
+        draft = save_draft(self.questionnaire, self.encounter, self.user, responses)
+
+        self.assertEqual(unmatched, 0)
+        self.assertEqual(draft.status, "draft")
+        self.assertEqual(draft.created_by, self.user)
+        form = draft.response_dump["questionnaireResponses"]
+        self.assertEqual(
+            form["questionnaire"]["id"], str(self.questionnaire.external_id)
+        )
+        self.assertEqual(form["errors"], [])
+        question_ids = [r["question_id"] for r in form["responses"]]
+        self.assertEqual(len(question_ids), len(set(question_ids)))
+        for response in form["responses"]:
+            # The checks CARE's form runs before it restores a draft (fillDraftCore.isDraftResponse).
+            self.assertTrue(response["question_id"])
+            self.assertIsInstance(response["link_id"], str)
+            self.assertTrue(
+                response["structured_type"] is None or response["structured_type"]
+            )
+            self.assertTrue(all(v["type"] for v in response["values"]))
+        medications = next(
+            r for r in form["responses"] if r["link_id"] == PRESCRIBED_MEDICATIONS
+        )
+        self.assertEqual(medications["structured_type"], "medication_request")
+        self.assertEqual(medications["values"][0]["type"], "medication_request")
+
+    def patient(self, **fields) -> None:
+        for name, value in fields.items():
+            setattr(self.encounter.patient, name, value)
+        self.encounter.patient.save()
+
+    def vaarta_patient(self, birth_date: str) -> dict:
+        return {
+            "resource": {
+                "resourceType": "Patient",
+                "id": "p-1",
+                "birthDate": birth_date,
+            }
+        }
+
+    def test_name_comes_from_cares_patient_record(self, _search):
+        self.patient(name="Asha Rao")
+
+        answers = self.answers(bundle())
+
+        self.assertEqual(answers.texts[PATIENT_NAME], ["Asha Rao"])
+
+    def test_age_comes_from_cares_date_of_birth_before_vaartas(self, _search):
+        # Consultation 2026-12-10: the birthday on 2026-12-20 is still ahead.
+        self.patient(date_of_birth=date(1990, 12, 20), year_of_birth=1990)
+
+        answers = self.answers(bundle(self.vaarta_patient("1980")))
+
+        self.assertEqual(answers.numbers[AGE], 35)
+        self.assertEqual(answers.age_source, "care_date_of_birth")
+
+    def test_age_from_cares_year_of_birth(self, _search):
+        self.patient(date_of_birth=None, year_of_birth=1990)
+
+        answers = self.answers(bundle())
+
+        self.assertEqual(answers.numbers[AGE], 36)
+        self.assertEqual(answers.age_source, "care_year_of_birth")
+
+    def test_age_from_vaartas_birth_year_when_care_has_none(self, _search):
+        self.patient(date_of_birth=None, year_of_birth=None)
+
+        answers = self.answers(bundle(self.vaarta_patient("1990")))
+
+        self.assertEqual(answers.numbers[AGE], 36)
+        self.assertEqual(answers.age_source, "vaarta_birth_date")
+
+    def test_no_age_without_a_usable_birth_date(self, _search):
+        self.patient(date_of_birth=None, year_of_birth=None)
+
+        for birth_date in ["", "unknown", "1990-13-01", "1800"]:
+            answers = self.answers(bundle(self.vaarta_patient(birth_date)))
+            self.assertNotIn(AGE, answers.numbers, birth_date)
+            self.assertIsNone(answers.age_source)
+
+    def test_follow_up_appointment_fills_the_follow_up_question(self, _search):
+        appointment = {
+            "resource": {
+                "resourceType": "Appointment",
+                "id": "a-1",
+                "status": "proposed",
+                "description": "Follow-up in 5 days",
+                "start": "2026-12-16T12:19:02+05:30",
+                "requestedPeriod": [{"start": "2026-12-16", "end": "2026-12-16"}],
+            }
+        }
+
+        answers = self.answers(bundle(appointment))
+
+        self.assertEqual(
+            answers.texts[FOLLOW_UP], ["Follow-up in 5 days, on 16 Dec 2026"]
+        )
+        self.assertNotIn("Appointment", answers.skipped)
+
+    def test_follow_up_without_a_description_or_date(self, _search):
+        appointment = {
+            "resource": {"resourceType": "Appointment", "id": "a-1", "start": "soon"}
+        }
+
+        answers = self.answers(bundle(appointment))
+
+        self.assertEqual(answers.texts[FOLLOW_UP], ["Follow-up visit"])
+
+    def observation(self, category: str, code: dict, **fields) -> dict:
+        return {
+            "resource": {
+                "resourceType": "Observation",
+                "id": f"o-{code.get('text')}",
+                "status": "final",
+                "category": [
+                    {
+                        "coding": [
+                            {
+                                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                                "code": category,
+                            }
+                        ]
+                    }
+                ],
+                "code": code,
+                **fields,
+            }
+        }
+
+    def test_smoking_and_alcohol_fill_lifestyle_habits(self, _search):
+        smoking = self.observation(
+            "social-history",
+            {"coding": [{"system": SNOMED, "code": "77176002"}], "text": "Smoking"},
+            valueCodeableConcept={"text": "Inactive"},
+            note=[{"text": "Quit 2 years ago"}],
+        )
+        alcohol = self.observation(
+            "social-history",
+            {
+                "coding": [{"system": SNOMED, "code": "365967005"}],
+                "text": "Alcohol intake - finding",
+            },
+            valueCodeableConcept={"text": "Active"},
+            note=[{"text": "Occasional use at functions"}],
+        )
+
+        texts = self.answers(bundle(smoking, alcohol)).texts
+
+        self.assertEqual(texts[SMOKING], ["Former"])
+        self.assertEqual(texts[SMOKING_DETAILS], ["Quit 2 years ago"])
+        self.assertEqual(texts[ALCOHOL], ["Current"])
+        self.assertEqual(texts[ALCOHOL_DETAILS], ["Occasional use at functions"])
+        self.assertNotIn(NOTES, texts)
+
+    def test_unclear_habit_value_leaves_the_choice_to_the_doctor(self, _search):
+        alcohol = self.observation(
+            "social-history",
+            {"text": "Alcohol"},
+            valueCodeableConcept={"text": "Occasional"},
+        )
+
+        texts = self.answers(bundle(alcohol)).texts
+
+        self.assertNotIn(ALCOHOL, texts)
+        self.assertEqual(texts[ALCOHOL_DETAILS], ["Occasional"])
+
+    def test_tobacco_chewing_is_not_smoking(self, _search):
+        chewing = self.observation(
+            "social-history",
+            {"text": "Tobacco chewing (gutka)"},
+            valueString="current",
+        )
+
+        texts = self.answers(bundle(chewing)).texts
+
+        self.assertEqual(texts[TOBACCO_CHEWING], ["Current"])
+        self.assertNotIn(SMOKING, texts)
+
+    def test_absent_finding_is_a_review_of_systems_negative(self, _search):
+        absent = self.observation(
+            "exam",
+            {"text": "Blood in phlegm."},
+            valueCodeableConcept={
+                "coding": [{"system": SNOMED, "code": "2667000", "display": "Absent"}]
+            },
+        )
+        crackles = self.observation(
+            "exam",
+            {"text": "Chest auscultation finding"},
+            valueString="Crackles on the right lower side",
+        )
+
+        texts = self.answers(bundle(absent, crackles)).texts
+
+        self.assertEqual(texts[REVIEW_OF_SYSTEMS], ["No blood in phlegm"])
+        self.assertEqual(
+            texts[PHYSICAL_EXAMINATION],
+            ["Chest auscultation finding, Crackles on the right lower side"],
+        )
+
+    def test_blood_pressure_components_fill_systolic_and_diastolic(self, _search):
+        pressure = self.observation(
+            "vital-signs",
+            {
+                "coding": [{"system": "http://loinc.org", "code": "85354-9"}],
+                "text": "Blood Pressure",
+            },
+            component=[
+                {
+                    "code": {
+                        "coding": [{"system": "http://loinc.org", "code": "8480-6"}]
+                    },
+                    "valueQuantity": {"value": 128, "code": "mm[Hg]"},
+                },
+                {
+                    "code": {
+                        "coding": [{"system": "http://loinc.org", "code": "8462-4"}]
+                    },
+                    "valueQuantity": {"value": 82, "code": "mm[Hg]"},
+                },
+            ],
+        )
+
+        numbers = self.answers(bundle(pressure)).numbers
+
+        self.assertEqual((numbers[SYSTOLIC], numbers[DIASTOLIC]), (128, 82))
+
+    def test_care_plan_without_a_category_is_advice(self, _search):
+        plan = {
+            "resource": {
+                "resourceType": "CarePlan",
+                "id": "cp-1",
+                "status": "active",
+                "intent": "plan",
+                "description": "Take rest for at least 3 days",
+            }
+        }
+
+        texts = self.answers(bundle(plan)).texts
+
+        self.assertEqual(texts[ADVICE], ["Take rest for at least 3 days"])
+
+    def test_answer_for_a_question_the_questionnaire_lacks_is_counted(self, _search):
+        self.questionnaire.questions = [
+            q for q in QUESTIONS if q["link_id"] != ASSESSMENT
+        ]
+        _responses, unmatched = draft_responses(self.answers(), self.questionnaire)
+        self.assertEqual(unmatched, 1)

@@ -67,6 +67,34 @@ class ScribeFhirIngestTests(CareAPITestBase):
     def fhir_url(self, encounter):
         return f"/api/care_scribe/encounters/{encounter.external_id}/scribe/fhir/"
 
+    def test_r4_shaped_bundle_files_the_same_records(self, _search):
+        """ABDM R4: medicationCodeableConcept, reasonCode, and a plain CodeableConcept code on ServiceRequest."""
+        note = fhir_note()
+        for entry in note["bundle"]["entry"]:
+            resource = entry["resource"]
+            kind = resource["resourceType"]
+            if kind in ("MedicationRequest", "MedicationStatement"):
+                resource["medicationCodeableConcept"] = resource.pop("medication")[
+                    "concept"
+                ]
+                if "reason" in resource:
+                    resource["reasonCode"] = [
+                        r["concept"] for r in resource.pop("reason")
+                    ]
+            elif kind == "ServiceRequest":
+                resource["code"] = resource["code"]["concept"]
+
+        resp = self.client.post(self.url, note, format="json")
+
+        self.assertEqual(resp.status_code, 201, resp.data)
+        created = resp.data["created"]
+        self.assertEqual(len(created["medication_request"]), 7)
+        self.assertEqual(len(created["medication_statement"]), 5)
+        self.assertEqual(len(created["service_request"]), 8)
+        self.assertEqual(
+            MedicationRequest.objects.filter(encounter=self.encounter).count(), 7
+        )
+
     def test_sample_bundle_creates_one_record_per_resource(self, _search):
         resp = self.client.post(self.url, fhir_note(), format="json")
 
