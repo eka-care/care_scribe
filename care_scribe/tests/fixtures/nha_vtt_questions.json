@@ -1,0 +1,707 @@
+[
+ {
+  "id": "41d2ebd8-3832-43aa-9fff-afb66e9836f2",
+  "text": "Patient Demographics",
+  "type": "group",
+  "link_id": "Q_76fc4e3c",
+  "required": false,
+  "questions": [
+   {
+    "id": "83b9f50d-a469-4711-a25c-f4e9a9b3b331",
+    "text": "Name",
+    "type": "string",
+    "link_id": "Q_fbd6a1d3",
+    "required": false
+   },
+   {
+    "id": "8c6a8828-74fc-4d75-8b44-e9f233810516",
+    "text": "Date of Birth",
+    "type": "date",
+    "link_id": "Q_eac76655",
+    "required": false
+   },
+   {
+    "id": "e23a1092-9028-4052-8586-69b5640c84f3",
+    "text": "Age (years)",
+    "type": "integer",
+    "link_id": "Q_f0021bb9",
+    "required": false
+   },
+   {
+    "id": "335895cd-fbbb-4b3e-8a6f-27f120fe5fd0",
+    "text": "Gender",
+    "type": "choice",
+    "link_id": "Q_6cf23f6c",
+    "required": false,
+    "answer_option": [
+     {
+      "value": "Male"
+     },
+     {
+      "value": "Female"
+     },
+     {
+      "value": "Other"
+     }
+    ]
+   },
+   {
+    "id": "ede2a777-f2d2-4110-9ce2-1482b03e02cb",
+    "text": "Contact",
+    "type": "string",
+    "link_id": "Q_f9f1365a",
+    "required": false
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "e7674881-b144-44ad-af5c-27de90b55002",
+  "text": "Visit Information",
+  "type": "group",
+  "link_id": "Q_a617d83b",
+  "required": false,
+  "questions": [
+   {
+    "id": "640459fd-724f-4015-85d5-13d4880b83f9",
+    "text": "Visit Date/Time",
+    "type": "dateTime",
+    "link_id": "Q_0b7fcf89",
+    "required": false
+   },
+   {
+    "id": "92ff3ca6-2937-4007-b236-ee35c19beefe",
+    "text": "Visit Type",
+    "type": "choice",
+    "link_id": "Q_39406557",
+    "required": false,
+    "answer_option": [
+     {
+      "value": "First visit"
+     },
+     {
+      "value": "Follow-up"
+     }
+    ]
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "927c8d8b-1c0d-47a9-a51c-ab1c3c6cc7ae",
+  "text": "Chief Complaint",
+  "type": "structured",
+  "link_id": "Q_3185543b",
+  "repeats": false,
+  "required": false,
+  "description": "Primary reason for this visit",
+  "structured_type": "symptom"
+ },
+ {
+  "id": "a7d81738-6fc2-47db-8551-3bea0e3e1b13",
+  "text": "Symptoms",
+  "type": "structured",
+  "link_id": "Q_a790df52",
+  "repeats": false,
+  "required": false,
+  "description": "Other symptoms of the current illness not in Chief Complaint",
+  "structured_type": "symptom"
+ },
+ {
+  "id": "c486ed35-3b52-486d-a26f-573742744b24",
+  "text": "History of Present Illness",
+  "type": "group",
+  "link_id": "Q_b7a297ce",
+  "required": false,
+  "questions": [
+   {
+    "id": "10f06127-5d0c-4d2e-b5aa-33368d894fd7",
+    "text": "Onset",
+    "type": "text",
+    "link_id": "Q_ae60b1b9",
+    "required": false
+   },
+   {
+    "id": "fafccb1b-9b12-4073-808a-9a59d15aef80",
+    "text": "Location",
+    "type": "text",
+    "link_id": "Q_cfa5017f",
+    "required": false
+   },
+   {
+    "id": "af3decd3-4b46-4a5e-83d5-5fbee21eb12b",
+    "text": "Character",
+    "type": "text",
+    "link_id": "Q_ad80daf1",
+    "required": false
+   },
+   {
+    "id": "a4e98b92-1fa1-49a3-ba78-952573466dfd",
+    "text": "Aggravating Factors",
+    "type": "text",
+    "link_id": "Q_6831b7ec",
+    "required": false
+   },
+   {
+    "id": "f465a24e-0a27-4acd-bde1-8d5eb47d58a1",
+    "text": "Relieving Factors",
+    "type": "text",
+    "link_id": "Q_542e5545",
+    "required": false
+   },
+   {
+    "id": "fcf67921-af59-4468-907d-2b0e789d7f65",
+    "text": "Progression",
+    "type": "text",
+    "link_id": "Q_b04acc8c",
+    "required": false
+   },
+   {
+    "id": "1c2e4f9f-b89f-4be1-b712-2739513a2238",
+    "text": "Prior Treatment",
+    "type": "text",
+    "link_id": "Q_2f929dbb",
+    "required": false
+   }
+  ]
+ },
+ {
+  "id": "872ed736-d039-4a5e-a326-fa062c176a0e",
+  "text": "Review of Systems",
+  "type": "text",
+  "link_id": "Q_464bfb43",
+  "required": false,
+  "description": "Positives and pertinent negatives"
+ },
+ {
+  "id": "d3b4c152-c89f-424a-9cd5-5c9a428c898f",
+  "text": "Past Medical History",
+  "type": "structured",
+  "link_id": "Q_1b57ab36",
+  "repeats": false,
+  "required": false,
+  "description": "Chronic conditions, past surgeries and hospitalisations",
+  "structured_type": "diagnosis"
+ },
+ {
+  "id": "966efb76-a17e-4d8e-ac8f-35c0ddbef84c",
+  "text": "Medication History",
+  "type": "structured",
+  "link_id": "Q_1391785c",
+  "repeats": false,
+  "required": false,
+  "description": "Medicines the patient already takes",
+  "structured_type": "medication_statement"
+ },
+ {
+  "id": "bea31224-ca78-42de-85e7-cfa7fd3daef0",
+  "text": "Allergies",
+  "type": "structured",
+  "link_id": "Q_076d9a56",
+  "repeats": false,
+  "required": false,
+  "structured_type": "allergy_intolerance"
+ },
+ {
+  "id": "19f16e6d-8636-4ca5-bdeb-ee9f545cea2c",
+  "text": "Social History",
+  "type": "group",
+  "link_id": "Q_e707cea6",
+  "required": false,
+  "questions": [
+   {
+    "id": "d8f191b5-ea3c-4deb-9f69-799e5ef09074",
+    "text": "Occupation",
+    "type": "string",
+    "link_id": "Q_8cc1e42a",
+    "required": false
+   },
+   {
+    "id": "7706ebe4-1912-4445-8b4c-076fe966adf5",
+    "text": "Living Situation",
+    "type": "string",
+    "link_id": "Q_05fffe8b",
+    "required": false
+   },
+   {
+    "id": "2a3e62fb-eda2-4c69-b08f-67c64deec0fd",
+    "text": "Diet",
+    "type": "string",
+    "link_id": "Q_186c5bab",
+    "required": false
+   },
+   {
+    "id": "ec0774d8-c503-4814-a21c-16eddb3bf652",
+    "text": "Exercise",
+    "type": "string",
+    "link_id": "Q_f67bfbe6",
+    "required": false
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "c8b4e2e3-326b-4d01-a829-73406f72808e",
+  "text": "Lifestyle Habits",
+  "type": "group",
+  "link_id": "Q_e5f38b88",
+  "required": false,
+  "questions": [
+   {
+    "id": "fdc45d73-7a5e-40d4-8dd5-5af4759b3617",
+    "text": "Smoking",
+    "type": "choice",
+    "link_id": "Q_e16f97c8",
+    "required": false,
+    "answer_option": [
+     {
+      "value": "Current"
+     },
+     {
+      "value": "Former"
+     },
+     {
+      "value": "Never"
+     }
+    ]
+   },
+   {
+    "id": "8e0de4ee-6fa9-48a1-a9c0-501db3b43755",
+    "text": "Smoking Details",
+    "type": "string",
+    "link_id": "Q_a032f049",
+    "required": false,
+    "description": "Quantity and frequency",
+    "enable_when": [
+     {
+      "answer": "Current",
+      "operator": "equals",
+      "question": "Q_e16f97c8"
+     },
+     {
+      "answer": "Former",
+      "operator": "equals",
+      "question": "Q_e16f97c8"
+     }
+    ],
+    "enable_behavior": "any",
+    "disabled_display": "hidden"
+   },
+   {
+    "id": "b95e199d-62e6-42ce-be45-dbfc958549e3",
+    "text": "Tobacco Chewing",
+    "type": "choice",
+    "link_id": "Q_510bc9ed",
+    "required": false,
+    "answer_option": [
+     {
+      "value": "Current"
+     },
+     {
+      "value": "Former"
+     },
+     {
+      "value": "Never"
+     }
+    ]
+   },
+   {
+    "id": "6bf8f970-e927-409f-9e56-43b66312922a",
+    "text": "Tobacco Chewing Details",
+    "type": "string",
+    "link_id": "Q_916503a9",
+    "required": false,
+    "description": "Quantity and frequency",
+    "enable_when": [
+     {
+      "answer": "Current",
+      "operator": "equals",
+      "question": "Q_510bc9ed"
+     },
+     {
+      "answer": "Former",
+      "operator": "equals",
+      "question": "Q_510bc9ed"
+     }
+    ],
+    "enable_behavior": "any",
+    "disabled_display": "hidden"
+   },
+   {
+    "id": "43941189-8bf3-4c73-879c-510a096123c3",
+    "text": "Alcohol",
+    "type": "choice",
+    "link_id": "Q_fc46da05",
+    "required": false,
+    "answer_option": [
+     {
+      "value": "Current"
+     },
+     {
+      "value": "Former"
+     },
+     {
+      "value": "Never"
+     }
+    ]
+   },
+   {
+    "id": "95d62ab9-5699-4456-af80-ccbdb7dd0bad",
+    "text": "Alcohol Details",
+    "type": "string",
+    "link_id": "Q_ba446610",
+    "required": false,
+    "description": "Quantity and frequency",
+    "enable_when": [
+     {
+      "answer": "Current",
+      "operator": "equals",
+      "question": "Q_fc46da05"
+     },
+     {
+      "answer": "Former",
+      "operator": "equals",
+      "question": "Q_fc46da05"
+     }
+    ],
+    "enable_behavior": "any",
+    "disabled_display": "hidden"
+   },
+   {
+    "id": "e0da6527-4766-4002-81f9-51e0f3fedf19",
+    "text": "Other Substance Use",
+    "type": "text",
+    "link_id": "Q_6527699b",
+    "required": false
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "e53f06c7-dcf8-4488-bcec-590d64402535",
+  "text": "Family History",
+  "type": "text",
+  "link_id": "Q_0427ab4d",
+  "required": false,
+  "description": "One line per relative and condition"
+ },
+ {
+  "id": "5ec16e7e-2dc7-4d2c-a55b-2324bdfaedcd",
+  "text": "Travel History",
+  "type": "text",
+  "link_id": "Q_3b7e807a",
+  "required": false
+ },
+ {
+  "id": "2aa8664c-d102-4709-81a2-7358723f785e",
+  "text": "Vaccination History",
+  "type": "text",
+  "link_id": "Q_4c44e966",
+  "required": false
+ },
+ {
+  "id": "b8a89d53-6796-4098-a524-81b25c527fe0",
+  "text": "Vital Signs",
+  "type": "group",
+  "link_id": "Q_a92448e5",
+  "required": false,
+  "questions": [
+   {
+    "id": "cc72a904-d586-40d7-b67f-46fe876dfc46",
+    "text": "Body Temperature (Cel)",
+    "type": "decimal",
+    "link_id": "Q_a54e64ed",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "7607583e-7cff-45fd-8f72-81f4168778fa",
+    "text": "Pulse Rate (/min)",
+    "type": "decimal",
+    "link_id": "Q_83dacec9",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "82c1a7e7-04f5-459b-8fac-43d53a3e0335",
+    "text": "Respiratory Rate (/min)",
+    "type": "decimal",
+    "link_id": "Q_68b8596d",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "b5300a3c-2bf6-48fc-8000-aab3a8621525",
+    "text": "Blood Pressure",
+    "type": "group",
+    "link_id": "Q_bd7e511e",
+    "required": false,
+    "questions": [
+     {
+      "id": "ab866f01-fdff-42c3-90a3-f13442382aa8",
+      "text": "Systolic Blood Pressure (mm[Hg])",
+      "type": "decimal",
+      "link_id": "Q_1a0cd393",
+      "required": false,
+      "is_observation": true
+     },
+     {
+      "id": "6b2492f6-d1aa-4f27-8597-a69848c506af",
+      "text": "Diastolic Blood Pressure (mm[Hg])",
+      "type": "decimal",
+      "link_id": "Q_eee2f463",
+      "required": false,
+      "is_observation": true
+     }
+    ],
+    "is_component": true,
+    "styling_metadata": {
+     "containerClasses": "grid grid-cols-2"
+    }
+   },
+   {
+    "id": "09bde09b-13ee-4464-84e8-1077ee6cadcd",
+    "text": "Oxygen Saturation (%)",
+    "type": "decimal",
+    "link_id": "Q_e9bc20c4",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "c7a5fd59-7241-4360-931b-8011c1800626",
+    "text": "Height (cm)",
+    "type": "decimal",
+    "link_id": "Q_7f861be7",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "1fa1ff3f-ce62-43f5-ad91-75fcd1024236",
+    "text": "Weight (kg)",
+    "type": "decimal",
+    "link_id": "Q_eaed3553",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "c83e1ba1-4b94-481e-aa18-4de4f18c572f",
+    "text": "BMI (kg/m2)",
+    "type": "decimal",
+    "link_id": "Q_9b9f95b4",
+    "required": false,
+    "is_observation": true
+   },
+   {
+    "id": "c6d35ca7-3b74-4e6a-992c-051fb90077bd",
+    "text": "Pain Score (0-10)",
+    "type": "integer",
+    "link_id": "Q_db9d322e",
+    "required": false,
+    "is_observation": true
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "0eaa8d0b-eb98-415c-a4d5-efff63aedc94",
+  "text": "Physical Examination",
+  "type": "text",
+  "link_id": "Q_81b2efbf",
+  "required": false,
+  "description": "One finding per line, including pertinent negatives"
+ },
+ {
+  "id": "846e9048-4a3b-467c-9706-e75dffea1c97",
+  "text": "Laboratory/Diagnostic Results",
+  "type": "text",
+  "link_id": "Q_c79391c7",
+  "required": false,
+  "description": "Results discussed for this visit"
+ },
+ {
+  "id": "3b70564b-b5bf-4edf-a655-bfdbabded92f",
+  "text": "Past Investigations",
+  "type": "text",
+  "link_id": "Q_0612ae1a",
+  "required": false,
+  "description": "Older reports, with dates when stated"
+ },
+ {
+  "id": "d785a254-eaee-403e-9c6f-c5096fb602c4",
+  "text": "Assessment",
+  "type": "structured",
+  "link_id": "Q_11fbb829",
+  "repeats": false,
+  "required": false,
+  "description": "Diagnoses and clinical impressions",
+  "structured_type": "diagnosis"
+ },
+ {
+  "id": "b1cf3daa-8dc6-40fd-aab5-e121d5482f85",
+  "text": "Clinical Reasoning",
+  "type": "text",
+  "link_id": "Q_5e38408e",
+  "required": false
+ },
+ {
+  "id": "658e87d4-38d2-40eb-9572-eafdaed1591b",
+  "text": "Prescribed Medications",
+  "type": "structured",
+  "link_id": "Q_41e4db15",
+  "repeats": false,
+  "required": false,
+  "structured_type": "medication_request"
+ },
+ {
+  "id": "dd471639-9672-488c-97b0-592e48994a9a",
+  "text": "Prescribed Investigations",
+  "type": "structured",
+  "link_id": "Q_75fd9ab3",
+  "repeats": false,
+  "required": false,
+  "structured_type": "service_request"
+ },
+ {
+  "id": "aa992d15-d0db-44d1-bcf1-76ff911bf372",
+  "text": "Prescribed Procedures",
+  "type": "structured",
+  "link_id": "Q_df3ed5af",
+  "repeats": false,
+  "required": false,
+  "description": "Procedures with their own schedule, not tied to the admission",
+  "structured_type": "service_request"
+ },
+ {
+  "id": "ddb87e86-8abf-4f84-95b0-5c648583ea41",
+  "text": "IP Admission",
+  "type": "group",
+  "link_id": "Q_20e18dcb",
+  "required": false,
+  "questions": [
+   {
+    "id": "dd7bb3a9-1b25-48ba-8682-96fbfa48b5eb",
+    "text": "Admission Recommended",
+    "type": "boolean",
+    "link_id": "Q_a34cf8e2",
+    "required": false
+   },
+   {
+    "id": "f21c326e-4997-4686-a18b-59a92fe73a29",
+    "text": "Procedures During Admission",
+    "type": "text",
+    "link_id": "Q_95898308",
+    "required": false,
+    "enable_when": [
+     {
+      "answer": true,
+      "operator": "equals",
+      "question": "Q_a34cf8e2"
+     }
+    ],
+    "enable_behavior": "all",
+    "disabled_display": "hidden"
+   },
+   {
+    "id": "9cd85989-09d2-4ae7-9d1f-b2e7295d3693",
+    "text": "Admission Notes",
+    "type": "text",
+    "link_id": "Q_8784e9df",
+    "required": false,
+    "description": "Reason, urgency, ward, observation period, expected stay, preparation, procedure timing",
+    "enable_when": [
+     {
+      "answer": true,
+      "operator": "equals",
+      "question": "Q_a34cf8e2"
+     }
+    ],
+    "enable_behavior": "all",
+    "disabled_display": "hidden"
+   }
+  ]
+ },
+ {
+  "id": "2fbc8103-5290-4f80-9c03-ebe925f213cc",
+  "text": "Prescribed Vaccinations",
+  "type": "text",
+  "link_id": "Q_235dc216",
+  "required": false,
+  "description": "Vaccine and schedule"
+ },
+ {
+  "id": "a18cb911-516b-4f33-ad0b-385ec5bf1d47",
+  "text": "Procedures Performed",
+  "type": "text",
+  "link_id": "Q_60984ebd",
+  "required": false,
+  "description": "Procedures done at this visit, with findings, outcome and complications"
+ },
+ {
+  "id": "bdbd41bd-ed35-4c13-87f0-e1016b8e32aa",
+  "text": "Advice",
+  "type": "text",
+  "link_id": "Q_285314ef",
+  "required": false,
+  "description": "Home care, diet, activity and general warning signs"
+ },
+ {
+  "id": "7b3ba616-e41a-46b1-abc8-e59732b15f9d",
+  "text": "Follow-up",
+  "type": "text",
+  "link_id": "Q_9c12ed82",
+  "required": false,
+  "description": "One return visit per line: when, then what to bring or do"
+ },
+ {
+  "id": "9818044e-b274-4e01-b1fe-91a202c933a5",
+  "text": "Referral",
+  "type": "group",
+  "link_id": "Q_eaef1059",
+  "repeats": true,
+  "required": false,
+  "questions": [
+   {
+    "id": "ea12b112-f62a-41ce-8035-46e201fb84da",
+    "text": "Doctor",
+    "type": "string",
+    "link_id": "Q_a7c6b174",
+    "required": false
+   },
+   {
+    "id": "adf42a42-e73f-4153-a6db-cf15c0ed59cb",
+    "text": "Specialty",
+    "type": "string",
+    "link_id": "Q_7de35ee8",
+    "required": false
+   },
+   {
+    "id": "ff1b54b0-fb03-4180-a0f2-2f4801d047d9",
+    "text": "Reason",
+    "type": "text",
+    "link_id": "Q_4f13e8e9",
+    "required": false
+   }
+  ],
+  "styling_metadata": {
+   "containerClasses": "grid grid-cols-2"
+  }
+ },
+ {
+  "id": "1a32dd9a-956e-4650-8a33-dffed3484a99",
+  "text": "Notes",
+  "type": "text",
+  "link_id": "Q_9e8ab2d5",
+  "required": false,
+  "description": "Medically relevant information not captured elsewhere"
+ }
+]
