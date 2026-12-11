@@ -15,6 +15,7 @@ from care.emr.models.encounter import Encounter
 from care.emr.models.location import FacilityLocation
 from care.emr.models.questionnaire import FormSubmission, Questionnaire
 from care.emr.fhir.resources.code_concept import CodeConceptResource
+from care.emr.fhir.resources.valueset import ValueSetResource
 from care.emr.models.valueset import ValueSet
 from care.emr.resources.common.coding import Coding
 from care.emr.resources.questionnaire.spec import QuestionnaireReadSpec
@@ -106,6 +107,15 @@ HABIT_VALUE_WORDS = {
     "non": "Never",
 }
 ABSENT = "2667000"
+# Groupings too broad to stand for a test: a facility test coded with one would catch every order.
+BROAD_PROCEDURES = {
+    "71388002",  # Procedure
+    "108252007",  # Laboratory procedure
+    "363679005",  # Imaging
+    "103693007",  # Diagnostic procedure
+    "386053000",  # Evaluation procedure
+    "128927009",  # Procedure by method
+}
 SYSTOLIC_LOINC = "8480-6"
 DIASTOLIC_LOINC = "8462-4"
 
@@ -522,6 +532,11 @@ class Builder:
         note = note_text(order.note)
         code = full_code(order.code.concept, PROCEDURE_VALUESET)
         definition = activity_definition(self.encounter, code) if code else None
+        if definition is None and code:
+            definition = parent_definition(self.encounter, code)
+            if definition is not None:
+                # Filed as the facility's broader test; the note keeps what was ordered.
+                note = joined(f"Ordered as: {title}", note)
         if definition is None:
             snomed = {c.code for cat in order.category for c in cat.coding}
             heading = (
@@ -935,6 +950,66 @@ def activity_definition(encounter: Encounter, code: dict) -> ActivityDefinition 
         code__system=code["system"],
         code__code=code["code"],
     ).first()
+
+
+def parent_definition(encounter: Encounter, code: dict) -> ActivityDefinition | None:
+    """The one facility test whose code the ordered code is a kind of; None when none or several are."""
+    if code["system"] != SNOMED:
+        return None
+    candidates = [
+        definition
+        for definition in ActivityDefinition.objects.filter(
+            facility=encounter.facility,
+            status="active",
+            latest=True,
+            code__system=SNOMED,
+        )
+        if definition.code.get("code") not in BROAD_PROCEDURES
+    ]
+    matches = [d for d in candidates if is_kind_of(code["code"], d.code["code"])]
+    if len(matches) == 1:
+        logger.info(
+            "vaarta order matched a broader facility test code=%s definition=%s",
+            code["code"],
+            matches[0].external_id,
+        )
+        return matches[0]
+    if len(matches) > 1:
+        logger.info(
+            "vaarta order to notes code=%s candidates=%s reason=%s",
+            code["code"],
+            len(matches),
+            "several_parent_tests",
+        )
+    return None
+
+
+def is_kind_of(code: str, parent: str) -> bool:
+    """Whether SNOMED says code is parent or one of its descendants, asked of CARE's terminology server."""
+    try:
+        return bool(
+            ValueSetResource()
+            .filter(
+                include=[
+                    {
+                        "system": SNOMED,
+                        "filter": [
+                            {"property": "concept", "op": "is-a", "value": parent}
+                        ],
+                    }
+                ]
+            )
+            .lookup(Coding(system=SNOMED, code=code))
+        )
+    except (requests.RequestException, ValueError):
+        logger.warning(
+            "terminology is-a check failed code=%s parent=%s reason=%s",
+            code,
+            parent,
+            "is_a_lookup_failed",
+            exc_info=True,
+        )
+        return False
 
 
 def section_codes(bundle: fhir.Bundle) -> dict[str, str]:

@@ -96,6 +96,9 @@ class VaartaDraftTests(CareAPITestBase):
         )
         display.start()
         self.addCleanup(display.stop)
+        kind_of = mock.patch("care_scribe.vaarta_draft.is_kind_of", return_value=False)
+        kind_of.start()
+        self.addCleanup(kind_of.stop)
 
     def answers(self, *bundles):
         return build_answers(
@@ -373,6 +376,65 @@ class VaartaDraftTests(CareAPITestBase):
         self.assertEqual(
             row["service_request"]["requester"]["id"], str(self.user.external_id)
         )
+
+    def facility_test(self, slug: str, code: str) -> ActivityDefinition:
+        return baker.make(
+            ActivityDefinition,
+            facility=self.facility,
+            slug=slug,
+            title=slug,
+            classification="laboratory",
+            status="active",
+            latest=True,
+            code={"system": SNOMED, "code": code, "display": slug},
+            locations=[],
+        )
+
+    def order(self, code: str, text: str) -> dict:
+        return {
+            "resource": {
+                "resourceType": "ServiceRequest",
+                "id": f"sr-{code}",
+                "status": "active",
+                "intent": "order",
+                "subject": {"reference": "urn:uuid:p"},
+                "category": [{"coding": [{"system": SNOMED, "code": "103693007"}]}],
+                "code": {"text": text, "coding": [{"system": SNOMED, "code": code}]},
+            }
+        }
+
+    def test_order_that_is_a_kind_of_a_facility_test_files_as_that_test(self, _search):
+        self.facility_test("urinalysis", "442564008")
+        self.facility_test("lipid-panel", "16254007")
+        with mock.patch(
+            "care_scribe.vaarta_draft.is_kind_of",
+            side_effect=lambda code, parent: parent == "442564008",
+        ):
+            (row,) = self.answers(bundle(self.order("27171005", "Urinalysis"))).rows[
+                PRESCRIBED_INVESTIGATIONS
+            ]
+
+        self.assertEqual(row["activity_definition"], "urinalysis")
+        self.assertEqual(row["service_request"]["note"], "Ordered as: Urinalysis")
+
+    def test_order_under_several_facility_tests_goes_to_notes(self, _search):
+        self.facility_test("urine-a", "442564008")
+        self.facility_test("urine-b", "127801007")
+        with mock.patch("care_scribe.vaarta_draft.is_kind_of", return_value=True):
+            answers = self.answers(bundle(self.order("27171005", "Urinalysis")))
+
+        self.assertNotIn(PRESCRIBED_INVESTIGATIONS, answers.rows)
+        self.assertIn("Investigation advice: Urinalysis", answers.texts[NOTES])
+
+    def test_a_catch_all_facility_test_is_never_a_parent(self, _search):
+        self.facility_test("any-lab", "108252007")
+        with mock.patch(
+            "care_scribe.vaarta_draft.is_kind_of", return_value=True
+        ) as is_kind_of:
+            answers = self.answers(bundle(self.order("27171005", "Urinalysis")))
+
+        self.assertNotIn(PRESCRIBED_INVESTIGATIONS, answers.rows)
+        is_kind_of.assert_not_called()
 
     def test_without_a_terminology_match_items_go_to_notes(self, _search):
         _search.side_effect = lambda *_: []
