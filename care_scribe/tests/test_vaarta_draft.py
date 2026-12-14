@@ -1,6 +1,5 @@
 import copy
 import json
-import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,36 +13,45 @@ from model_bakery import baker
 from care_scribe import vaarta_draft
 from care_scribe.fhir import request as fhir
 from care_scribe.vaarta_draft import (
+    ADMISSION,
+    ADMISSION_NOTES,
     ALLERGIES,
     AGE,
     ASSESSMENT,
     CHIEF_COMPLAINT,
     DRUG,
     DRUG_ALLERGIES,
-    DRUG_ALLERGY_DETAILS,
     NOTES,
     PAST_MEDICAL_HISTORY,
     PATIENT_NAME,
     PRESCRIBED_INVESTIGATIONS,
     PRESCRIBED_MEDICATIONS,
-    REACTION,
-    SEVERITY,
+    PROCEDURES_PERFORMED,
+    REFERRAL,
+    TRAVEL_HISTORY,
+    Field,
     build_answers,
     draft_responses,
+    find_field,
+    form_fields,
+    normalized,
     save_draft,
 )
 
-FOLLOW_UP = "Q_1598d8ee"
-ADVICE = "Q_901dceb1"
-REVIEW_OF_SYSTEMS = "Q_73f40348"
-PHYSICAL_EXAMINATION = "Q_39eb6a4b"
-SMOKING, SMOKING_DETAILS = "Q_5b340002", "Q_8ac2de2a"
-ALCOHOL, ALCOHOL_DETAILS = "Q_44161c70", "Q_85eb417e"
-TOBACCO_CHEWING = "Q_32d8353a"
-SYSTOLIC, DIASTOLIC = "Q_8e9dd68d", "Q_0c7a68b3"
+FOLLOW_UP = "Follow-up"
+ADVICE = "Advice"
+REVIEW_OF_SYSTEMS = "Review of Systems"
+PHYSICAL_EXAMINATION = "Physical Examination"
+SMOKING, SMOKING_DETAILS = "Smoking", "Smoking Details"
+ALCOHOL, ALCOHOL_DETAILS = "Alcohol", "Alcohol Details"
+TOBACCO_CHEWING = "Tobacco Chewing"
+SYSTOLIC, DIASTOLIC = (
+    "Systolic Blood Pressure (mm[Hg])",
+    "Diastolic Blood Pressure (mm[Hg])",
+)
 FIXTURES = Path(__file__).parent / "fixtures"
 BUNDLE = json.loads((FIXTURES / "fhir_bundle.json").read_text())
-QUESTIONS = json.loads((FIXTURES / "nha_vtt_questions.json").read_text())
+QUESTIONS = json.loads((FIXTURES / "nha_vtt_v2_questions.json").read_text())
 SNOMED = "http://snomed.info/sct"
 PUBLISHED = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
 
@@ -85,6 +93,38 @@ def drug_allergy(**resource) -> dict:
     }
 
 
+def link_id(title: str) -> str:
+    """The fixture form's link id for a field title."""
+    return form_fields(QUESTIONS)[normalized(title)]["link_id"]
+
+
+def text_of(responses: list[dict], title: str) -> str:
+    response = next(r for r in responses if r["link_id"] == link_id(title))
+    return response["values"][0]["value"]
+
+
+def renumber(questions: list[dict]) -> None:
+    """New ids and link ids throughout, as when the form is saved again as a new questionnaire."""
+    for index, question in enumerate(questions):
+        question["id"] = f"new-{question['id']}"
+        question["link_id"] = f"Q_new{index}_{question['link_id']}"
+        renumber(question.get("questions") or [])
+
+
+def group(text: str, questions: list[dict]) -> dict:
+    return {
+        "id": text,
+        "link_id": f"G_{text}",
+        "text": text,
+        "type": "group",
+        "questions": questions,
+    }
+
+
+def field(text: str, link: str) -> dict:
+    return {"id": link, "link_id": link, "text": text, "type": "string"}
+
+
 @mock.patch("care_scribe.ingest.coding._search", side_effect=found)
 class VaartaDraftTests(CareAPITestBase):
     def setUp(self):
@@ -99,7 +139,7 @@ class VaartaDraftTests(CareAPITestBase):
             encounter_class="amb",
         )
         self.questionnaire = Questionnaire.objects.create(
-            slug="nha_vtt",
+            slug="nha_vtt_v2",
             title="Clinical Consultation Note",
             version="1.0",
             subject_type="encounter",
@@ -306,13 +346,14 @@ class VaartaDraftTests(CareAPITestBase):
         # The fixture's penicillin allergy is inactive: the group has no status field, so Details carries it.
         answers = self.answers()
 
-        self.assertNotIn(ALLERGIES, answers.rows)
+        (row,) = answers.rows[ALLERGIES]
+        self.assertEqual(row["clinical_status"], "inactive")
         self.assertEqual(
             answers.groups[DRUG_ALLERGIES],
             [
                 {
-                    DRUG: "Penicillins",
-                    DRUG_ALLERGY_DETAILS: "Inactive, Denied; Tolerated Augmentin previously",
+                    "Drug / Drug Class": "Penicillins",
+                    "Details": "Inactive, Denied; Tolerated Augmentin previously",
                 }
             ],
         )
@@ -334,12 +375,18 @@ class VaartaDraftTests(CareAPITestBase):
     def test_vitals_fill_the_numbers_and_fahrenheit_becomes_celsius(self, _search):
         numbers = self.answers().numbers
 
-        self.assertEqual(numbers["Q_3be70c64"], 36.9)  # 98.4 °F
-        self.assertEqual(numbers["Q_6628dcfc"], 88.0)
-        self.assertEqual((numbers["Q_8e9dd68d"], numbers["Q_0c7a68b3"]), (150, 94))
-        self.assertEqual(numbers["Q_1e516696"], 97.0)
-        self.assertEqual(numbers["Q_ed5d061c"], 0)
-        self.assertIsInstance(numbers["Q_ed5d061c"], int)
+        self.assertEqual(numbers["Body Temperature (Cel)"], 36.9)  # 98.4 °F
+        self.assertEqual(numbers["Pulse Rate (/min)"], 88.0)
+        self.assertEqual(
+            (
+                numbers["Systolic Blood Pressure (mm[Hg])"],
+                numbers["Diastolic Blood Pressure (mm[Hg])"],
+            ),
+            (150, 94),
+        )
+        self.assertEqual(numbers["Oxygen Saturation (%)"], 97.0)
+        self.assertEqual(numbers["Pain Score (0-10)"], 0)
+        self.assertIsInstance(numbers["Pain Score (0-10)"], int)
 
     def test_vital_in_an_unknown_unit_goes_to_notes(self, _search):
         answers = self.answers(
@@ -360,16 +407,15 @@ class VaartaDraftTests(CareAPITestBase):
     def test_headings_fill_the_question_with_that_text(self, _search):
         texts = self.answers().texts
 
-        self.assertEqual(len(texts["Q_901dceb1"]), 7)  # Advice
-        self.assertEqual(len(texts["Q_1598d8ee"]), 3)  # Follow-up
-        self.assertEqual(len(texts["Q_73f40348"]), 7)  # Review of Systems
-        self.assertEqual(len(texts["Q_e49d8eeb"]), 2)  # Prescribed Vaccinations
+        self.assertEqual(len(texts["Advice"]), 7)  # Advice
+        self.assertEqual(len(texts["Follow-up"]), 3)  # Follow-up
+        self.assertEqual(len(texts["Review of Systems"]), 7)  # Review of Systems
+        self.assertEqual(
+            len(texts["Prescribed Vaccinations"]), 2
+        )  # Prescribed Vaccinations
         notes = texts[NOTES]
-        # Referral is a repeating group and History of Present Illness a group: both go to Notes.
-        self.assertTrue(any(t.startswith("Referral: ") for t in notes))
-        self.assertTrue(
-            any(t.startswith("History of Present Illness: ") for t in notes)
-        )
+        self.assertFalse(any(t.startswith("Referral: ") for t in notes))
+        self.assertEqual(len(texts["Narrative"]), 1)  # History of Present Illness
 
     def test_order_without_an_activity_definition_goes_to_notes(self, _search):
         answers = self.answers()
@@ -526,7 +572,9 @@ class VaartaDraftTests(CareAPITestBase):
             )
             self.assertTrue(all(v["type"] for v in response["values"]))
         medications = next(
-            r for r in form["responses"] if r["link_id"] == PRESCRIBED_MEDICATIONS
+            r
+            for r in form["responses"]
+            if r["link_id"] == link_id(PRESCRIBED_MEDICATIONS)
         )
         self.assertEqual(medications["structured_type"], "medication_request")
         self.assertEqual(medications["values"][0]["type"], "medication_request")
@@ -747,14 +795,48 @@ class VaartaDraftTests(CareAPITestBase):
 
         self.assertEqual(texts[ADVICE], ["Take rest for at least 3 days"])
 
-    def test_answer_for_a_question_the_questionnaire_lacks_is_counted(self, _search):
-        self.questionnaire.questions = [
-            q for q in QUESTIONS if q["link_id"] != ASSESSMENT
-        ]
-        _responses, unmatched = draft_responses(self.answers(), self.questionnaire)
-        self.assertEqual(unmatched, 1)
+    def test_answer_for_a_question_the_questionnaire_lacks_goes_to_notes(self, _search):
+        answers = self.answers()
+        self.questionnaire.questions = [q for q in QUESTIONS if q["text"] != ASSESSMENT]
 
-    def test_drug_allergy_is_a_row_of_the_drug_allergies_group(self, _search):
+        with self.assertLogs("care_scribe.vaarta_draft", "WARNING") as logs:
+            responses, unmatched = draft_responses(answers, self.questionnaire)
+
+        self.assertEqual(unmatched, 1)
+        self.assertIn("reason=field_not_found", logs.output[0])
+        notes = text_of(responses, NOTES)
+        self.assertIn("Assessment: ", notes)
+
+    def test_fields_are_found_by_title_in_a_re_created_form(self, _search):
+        # The same form saved again gets new link ids; the titles are what care_scribe keys on.
+        recreated = copy.deepcopy(QUESTIONS)
+        renumber(recreated)
+        self.questionnaire.questions = recreated
+
+        responses, unmatched = draft_responses(self.answers(), self.questionnaire)
+
+        self.assertEqual(unmatched, 0)
+        medications = next(
+            r
+            for r in responses
+            if r["link_id"]
+            == form_fields(recreated)[normalized(PRESCRIBED_MEDICATIONS)]["link_id"]
+        )
+        self.assertEqual(medications["structured_type"], "medication_request")
+
+    def test_a_title_used_twice_is_matched_only_with_its_group(self, _search):
+        fields = form_fields(
+            [
+                group("Patient", [field("Name", "Q_1")]),
+                group("Referral Doctor", [field("Name", "Q_2")]),
+            ]
+        )
+
+        self.assertNotIn("name", fields)
+        self.assertEqual(fields["patient > name"]["link_id"], "Q_1")
+        self.assertEqual(fields["referral doctor > name"]["link_id"], "Q_2")
+
+    def test_drug_allergy_is_an_allergy_record_and_a_group_row(self, _search):
         allergy = drug_allergy(
             reaction=[
                 {
@@ -769,15 +851,21 @@ class VaartaDraftTests(CareAPITestBase):
 
         answers = self.answers(bundle(allergy))
 
-        self.assertNotIn(ALLERGIES, answers.rows)
+        (row,) = answers.rows[ALLERGIES]
+        self.assertEqual(row["category"], "medication")
+        self.assertEqual(
+            row["note"],
+            "Reaction: Rash, Swelling, Severity: Moderate, Since 2019, "
+            "After the second dose, Confirmed by skin test",
+        )
         self.assertEqual(
             answers.groups[DRUG_ALLERGIES],
             [
                 {
-                    DRUG: "Penicillins",
-                    REACTION: "Rash, Swelling",
-                    SEVERITY: "Moderate",
-                    DRUG_ALLERGY_DETAILS: "Since 2019, After the second dose, Confirmed by skin test",
+                    "Drug / Drug Class": "Penicillins",
+                    "Reaction": "Rash, Swelling",
+                    "Severity": "Moderate",
+                    "Details": "Since 2019, After the second dose, Confirmed by skin test",
                 }
             ],
         )
@@ -789,12 +877,12 @@ class VaartaDraftTests(CareAPITestBase):
 
         (row,) = self.answers(bundle(allergy)).groups[DRUG_ALLERGIES]
 
-        self.assertEqual(row[SEVERITY], "Severe")
+        self.assertEqual(row["Severity"], "Severe")
 
     def test_drug_allergy_with_only_a_name_fills_only_the_drug(self, _search):
         (row,) = self.answers(bundle(drug_allergy())).groups[DRUG_ALLERGIES]
 
-        self.assertEqual(row, {DRUG: "Penicillins"})
+        self.assertEqual(row, {"Drug / Drug Class": "Penicillins"})
 
     def test_r5_reaction_manifestation_is_read_too(self, _search):
         allergy = drug_allergy(
@@ -803,7 +891,7 @@ class VaartaDraftTests(CareAPITestBase):
 
         (row,) = self.answers(bundle(allergy)).groups[DRUG_ALLERGIES]
 
-        self.assertEqual(row[REACTION], "Hives")
+        self.assertEqual(row["Reaction"], "Hives")
 
     def test_drug_allergies_group_is_saved_as_cares_form_saves_it(self, _search):
         allergy = drug_allergy(reaction=[{"severity": "severe"}])
@@ -812,26 +900,245 @@ class VaartaDraftTests(CareAPITestBase):
         responses, unmatched = draft_responses(answers, self.questionnaire)
 
         self.assertEqual(unmatched, 0)
-        (response,) = [r for r in responses if r["link_id"] == DRUG_ALLERGIES]
+        group_id = link_id(DRUG_ALLERGIES)
+        (response,) = [r for r in responses if r["link_id"] == group_id]
+        group_fields = form_fields(
+            form_fields(QUESTIONS)[normalized(DRUG_ALLERGIES)]["questions"]
+        )
         self.assertEqual(response["values"], [])
         self.assertIsNone(response["structured_type"])
         (row,) = response["sub_results"]
         self.assertEqual(
             {a["link_id"]: a["values"] for a in row},
             {
-                DRUG: [{"type": "string", "value": "Penicillins"}],
-                SEVERITY: [{"type": "string", "value": "Severe"}],
+                group_fields["drug / drug class"]["link_id"]: [
+                    {"type": "string", "value": "Penicillins"}
+                ],
+                group_fields["severity"]["link_id"]: [
+                    {"type": "string", "value": "Severe"}
+                ],
             },
         )
         for answer in row:
             self.assertTrue(answer["question_id"])
             self.assertIsNone(answer["structured_type"])
 
-    def test_every_field_id_is_on_the_form(self, _search):
-        # Ids are written in the code: a form saved again gets new ones, and answers would be lost.
-        on_form = re.findall(r"Q_[0-9a-f]{8}", json.dumps(QUESTIONS))
-        in_code = re.findall(
-            r"Q_[0-9a-f]{8}", Path(vaarta_draft.__file__).read_text(encoding="utf-8")
+    def test_drug_allergies_without_the_group_go_to_notes(self, _search):
+        answers = self.answers(bundle(drug_allergy()))
+        self.questionnaire.questions = [
+            q for q in QUESTIONS if q["text"] != DRUG_ALLERGIES
+        ]
+
+        with self.assertLogs("care_scribe.vaarta_draft", "WARNING"):
+            responses, _unmatched = draft_responses(answers, self.questionnaire)
+
+        self.assertIn(
+            "Drug Allergies: Drug / Drug Class: Penicillins", text_of(responses, NOTES)
         )
 
-        self.assertEqual(set(in_code) - set(on_form), set())
+    def test_coded_fields_are_found_whatever_their_titles_and_link_ids(self, _search):
+        changed = copy.deepcopy(QUESTIONS)
+        renumber(changed)
+        assessment = next(q for q in changed if q["text"] == ASSESSMENT)
+        assessment["text"] = "Clinical impression"
+        self.questionnaire.questions = changed
+
+        responses, unmatched = draft_responses(self.answers(), self.questionnaire)
+
+        self.assertEqual(unmatched, 0)
+        found = next(r for r in responses if r["link_id"] == assessment["link_id"])
+        self.assertEqual(found["structured_type"], "diagnosis")
+
+    def test_every_field_is_its_own_question_on_the_form(self, _search):
+        constants = [v for v in vars(vaarta_draft).values() if isinstance(v, Field)]
+        constants += [f for h in vaarta_draft.HABITS for f in (h.status, h.details)]
+        constants += [v.key for v in vaarta_draft.VITALS]
+        fields = form_fields(QUESTIONS)
+
+        found = {key: find_field(fields, key) for key in constants}
+
+        self.assertEqual([k for k, q in found.items() if q is None], [])
+        self.assertEqual(len({q["link_id"] for q in found.values()}), len(found))
+        for key, question in found.items():
+            self.assertEqual((question.get("code") or {}).get("code"), key.code, key)
+
+    def test_the_first_form_without_codes_is_filled_by_title(self, _search):
+        self.questionnaire.questions = json.loads(
+            (FIXTURES / "nha_vtt_questions.json").read_text()
+        )
+
+        with self.assertLogs("care_scribe.vaarta_draft", "WARNING") as logs:
+            responses, unmatched = draft_responses(self.answers(), self.questionnaire)
+
+        # Procedures Performed is free text there, which cannot hold a procedure record.
+        self.assertEqual(unmatched, 1)
+        self.assertIn("field=Procedures Performed", logs.output[0])
+        self.assertTrue(
+            any(r["structured_type"] == "medication_request" for r in responses)
+        )
+
+    def test_food_allergy_found_by_text_keeps_what_was_said(self, search):
+        search.side_effect = lambda *_: [
+            SimpleNamespace(system=SNOMED, code="1", display="Prawn")
+        ]
+        prawns = drug_allergy(category=["food"], code={"text": "Prawns"})
+
+        (row,) = self.answers(bundle(prawns)).rows[ALLERGIES]
+
+        self.assertEqual(row["code"]["display"], "Prawn")
+        self.assertEqual(row["note"], "Stated as: Prawns")
+
+    def test_drug_allergy_is_never_recorded_as_a_near_match(self, search):
+        search.side_effect = lambda *_: [
+            SimpleNamespace(system=SNOMED, code="1", display="Penicillinase")
+        ]
+
+        answers = self.answers(bundle(drug_allergy()))
+
+        self.assertNotIn(ALLERGIES, answers.rows)
+        self.assertEqual(answers.groups[DRUG_ALLERGIES][0][DRUG], "Penicillins")
+
+    def test_drug_allergy_finding_is_recorded_as_its_substance(self, search):
+        search.side_effect = lambda _v, _s, text: [
+            SimpleNamespace(system=SNOMED, code="2", display=text.capitalize())
+        ]
+        finding = drug_allergy(code={"text": "Allergy to sulfonamide"})
+
+        (row,) = self.answers(bundle(finding)).rows[ALLERGIES]
+
+        self.assertEqual(row["code"]["display"], "Sulfonamide")
+        self.assertEqual(row["note"], "Stated as: Allergy to sulfonamide")
+
+    def admission(self, text):
+        section = {"title": "IP Admission", "text": {"div": f"<div>{text}</div>"}}
+        return self.answers(
+            bundle({"resource": {"resourceType": "Composition", "section": [section]}})
+        )
+
+    def test_admission_section_ticks_admission_and_fills_its_notes(self, _search):
+        answers = self.admission("Surgical ward in two days")
+
+        self.assertEqual(answers.typed[ADMISSION], {"type": "boolean", "value": True})
+        self.assertEqual(answers.texts[ADMISSION_NOTES], ["Surgical ward in two days"])
+
+    def test_admission_not_needed_is_not_ticked(self, _search):
+        answers = self.admission("Not required")
+
+        self.assertNotIn(ADMISSION, answers.typed)
+        self.assertIn("IP Admission: Not required", answers.texts[NOTES])
+
+    def test_drug_allergy_without_a_code_still_fills_the_group(self, search):
+        search.side_effect = lambda *_: []
+
+        answers = self.answers(bundle(drug_allergy()))
+
+        self.assertNotIn(ALLERGIES, answers.rows)
+        self.assertEqual(len(answers.groups[DRUG_ALLERGIES]), 1)
+
+    def referral(self, text):
+        plan = {
+            "resource": {
+                "resourceType": "CarePlan",
+                "category": [{"text": "Referral"}],
+                "description": text,
+            }
+        }
+        (row,) = self.answers(bundle(plan)).groups[REFERRAL]
+        return row
+
+    def test_referral_is_split_into_doctor_specialty_and_reason(self, _search):
+        self.assertEqual(
+            self.referral(
+                "Referral: Dr. A \u2014 Cardiology \u2014 ECG \u2014 opinion"
+            ),
+            {
+                "Doctor": "Dr. A",
+                "Specialty": "Cardiology",
+                "Reason": "ECG \u2014 opinion",
+            },
+        )
+
+    def test_referral_in_another_form_goes_whole_to_reason(self, _search):
+        self.assertEqual(
+            self.referral("See a cardiologist before admission"),
+            {"Reason": "See a cardiologist before admission"},
+        )
+
+    def test_narrative_section_fills_present_illness_and_entry_sections_do_not(
+        self, _search
+    ):
+        composition = {
+            "resource": {
+                "resourceType": "Composition",
+                "section": [
+                    {
+                        "title": "History of Present Illness",
+                        "text": {"div": "<div>Pain &amp; fever<br/>Five days</div>"},
+                    },
+                    {
+                        "title": "Advice",
+                        "text": {"div": "<div>repeated</div>"},
+                        "entry": [{"reference": "CarePlan/1"}],
+                    },
+                ],
+            }
+        }
+
+        texts = self.answers(bundle(composition)).texts
+
+        self.assertEqual(texts["Narrative"], ["Pain & fever\nFive days"])
+        self.assertNotIn(ADVICE, texts)
+
+    def test_travel_observation_fills_travel_history(self, _search):
+        trip = {
+            "resource": {
+                "resourceType": "Observation",
+                "category": [{"coding": [{"code": "social-history"}]}],
+                "code": {"text": "Visited Kerala for 4 days"},
+            }
+        }
+
+        texts = self.answers(bundle(trip)).texts
+
+        self.assertEqual(len(texts[TRAVEL_HISTORY]), 1)
+        self.assertNotIn(NOTES, texts)
+
+    def test_procedure_becomes_a_procedure_record_row(self, _search):
+        procedure = {
+            "resource": {
+                "resourceType": "Procedure",
+                "status": "completed",
+                "code": {"text": "Electrocardiogram"},
+                "note": [{"text": "Normal sinus rhythm"}],
+            }
+        }
+
+        (row,) = self.answers(bundle(procedure)).rows[PROCEDURES_PERFORMED]
+
+        self.assertEqual(
+            (row["status"], row["code"]["display"], row["note"], row["dirty"]),
+            ("completed", "Electrocardiogram", "Normal sinus rhythm", True),
+        )
+
+    def test_demographics_come_from_care_and_visit_type_from_the_note(self, _search):
+        patient = self.encounter.patient
+        patient.gender, patient.phone_number = "female", "+910000000000"
+        patient.date_of_birth = date(1990, 5, 4)
+        self.encounter.period = {"start": "2026-12-10T10:00:00+05:30"}
+        visit = {
+            "resource": {"resourceType": "Encounter", "type": [{"text": "First visit"}]}
+        }
+
+        answers = self.answers(bundle(visit))
+        responses, unmatched = draft_responses(answers, self.questionnaire)
+
+        self.assertEqual(unmatched, 0)
+        values = {r["link_id"]: r["values"][0] for r in responses if r["values"]}
+        by_title = lambda title: values[link_id(title)]  # noqa: E731
+        self.assertEqual(by_title("Gender")["value"], "Female")
+        self.assertEqual(by_title("Contact")["value"], "+910000000000")
+        self.assertEqual(
+            by_title("Date of Birth"), {"type": "date", "value": "1990-05-04T00:00:00"}
+        )
+        self.assertEqual(by_title("Visit Date/Time")["type"], "dateTime")
+        self.assertEqual(by_title("Visit Type")["value"], "First visit")

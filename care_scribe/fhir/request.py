@@ -258,6 +258,7 @@ class Immunization(FhirModel):
 
 class Procedure(FhirModel):
     code: CodeableConcept
+    status: str | None = None
     note: list[Annotation] = []
 
 
@@ -265,8 +266,13 @@ class Reference(FhirModel):
     reference: str | None = None
 
 
+class Narrative(FhirModel):
+    div: str = ""
+
+
 class CompositionSection(FhirModel):
     title: str | None = None
+    text: Narrative | None = None
     code: CodeableConcept | None = None
     entry: list[Reference] = []
     section: list["CompositionSection"] = []

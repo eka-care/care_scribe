@@ -22,7 +22,7 @@ BUNDLE = json.loads(
     (Path(__file__).parent / "fixtures" / "fhir_bundle.json").read_text()
 )
 QUESTIONS = json.loads(
-    (Path(__file__).parent / "fixtures" / "nha_vtt_questions.json").read_text()
+    (Path(__file__).parent / "fixtures" / "nha_vtt_v2_questions.json").read_text()
 )
 DOC_URL = "https://vtt1.nha.gov.in/notes/doc-1_published.fhir.jwe"
 
@@ -51,6 +51,10 @@ def served(body: str, status_code: int = 200):
 @mock.patch("care_scribe.handoff.requests.get")
 class VaartaReturnTests(CareAPITestBase):
     def setUp(self):
+        # The local debug dump holds the last real note: a test must not write over it.
+        no_dump = mock.patch("care_scribe.api.vaarta_return.dump_latest_fhir", None)
+        no_dump.start()
+        self.addCleanup(no_dump.stop)
         super().setUp()
         self.user = self.create_user()
         facility = self.create_facility(user=self.user)
@@ -66,7 +70,7 @@ class VaartaReturnTests(CareAPITestBase):
             encounter_class="amb",
         )
         self.questionnaire = Questionnaire.objects.create(
-            slug="nha_vtt",
+            slug="nha_vtt_v2",
             title="Clinical Consultation Note",
             version="1.0",
             subject_type="encounter",

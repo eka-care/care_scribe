@@ -1,10 +1,11 @@
-"""A Vaarta FHIR bundle as answers to the nha_vtt questionnaire, saved as a CARE draft the doctor reviews and submits.
+"""A Vaarta FHIR bundle as answers to the nha_vtt_v2 questionnaire (VAARTA_QUESTIONNAIRE), saved as a CARE draft the doctor reviews and submits.
 
 Nothing here writes a clinical record: CARE files the records when the doctor submits the draft.
 The draft is the shape CARE's own form saves (`response_dump.questionnaireResponses`), so the form's
 `?continue_draft=` opens it.
 """
 
+import html
 import logging
 import re
 from dataclasses import dataclass, field
@@ -47,7 +48,27 @@ from care_scribe.snomed_in import generic_for, is_india_code
 logger = logging.getLogger(__name__)
 
 ROUTE_VALUESET = "system-route"
-REVIEW_OF_SYSTEMS = "Q_73f40348"
+PROCEDURE_RECORD_VALUESET = "system-procedure-code"
+
+
+class Field(str):
+    """A form question: its title, plus the codes that identify it whatever its title or link id.
+
+    structured_type is the CARE record the question files (a FHIR resource type); code is the LOINC
+    code on the question. Together they are unique on the form. See find_field for the order.
+    """
+
+    code: str | None
+    structured_type: str | None
+
+    def __new__(cls, title: str, code: str | None = None, structured_type=None):
+        self = super().__new__(cls, title)
+        self.code = code
+        self.structured_type = structured_type
+        return self
+
+
+REVIEW_OF_SYSTEMS = Field("Review of Systems", "10187-3")
 ADVICE_HEADING = "Advice"
 
 
@@ -63,20 +84,20 @@ class Habit:
 HABITS = (
     # Tobacco chewing first: "tobacco" alone must not read as smoking.
     Habit(
-        "Q_32d8353a",
-        "Q_2de5ebb4",
+        Field("Tobacco Chewing"),
+        Field("Tobacco Chewing Details"),
         frozenset({"81703003"}),
         ("chew", "gutka", "gutkha", "paan", "khaini"),
     ),
     Habit(
-        "Q_5b340002",
-        "Q_8ac2de2a",
+        Field("Smoking", "72166-2"),
+        Field("Smoking Details", "11367-0"),
         frozenset({"77176002", "8517006", "266919005"}),
         ("smok", "cigar", "bidi", "beedi"),
     ),
     Habit(
-        "Q_44161c70",
-        "Q_85eb417e",
+        Field("Alcohol", "11331-6"),
+        Field("Alcohol Details", "11330-8"),
         frozenset({"365967005", "219006", "82581004", "105542008"}),
         ("alcohol", "drink"),
     ),
@@ -119,36 +140,76 @@ BROAD_PROCEDURES = {
 SYSTOLIC_LOINC = "8480-6"
 DIASTOLIC_LOINC = "8462-4"
 
-# Patient Demographics > Name and Age (years), filled from CARE's patient record.
-PATIENT_NAME = "Q_580ff78f"
-AGE = "Q_6dcb1e33"
+# Filled from CARE's own patient and encounter, so they carry no clinical code.
+PATIENT_NAME = Field("Patient Demographics > Name")
+AGE = Field("Patient Demographics > Age (years)")
+DATE_OF_BIRTH = Field("Patient Demographics > Date of Birth")
+GENDER = Field("Patient Demographics > Gender")
+CONTACT = Field("Patient Demographics > Contact")
+VISIT_TIME = Field("Visit Information > Visit Date/Time")
+VISIT_TYPE = Field("Visit Information > Visit Type")
+GENDERS = {"male": "Male", "female": "Female"}
+VISIT_TYPES = {"first visit": "First visit", "follow up": "Follow-up"}
 BIRTH_DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
 MAX_AGE = 150
 SNOMED = "http://snomed.info/sct"
 
-# nha_vtt link ids (the questionnaire JSON CARE holds as slug nha_vtt).
-CHIEF_COMPLAINT = "Q_80c2e53b"
-SYMPTOMS = "Q_5ffa8faa"
-PAST_MEDICAL_HISTORY = "Q_9036b98a"
-MEDICATION_HISTORY = "Q_9aa8f344"
-ALLERGIES = "Q_160c7410"
-FAMILY_HISTORY = "Q_17d4c354"
-VACCINATION_HISTORY = "Q_5242d979"
-PHYSICAL_EXAMINATION = "Q_39eb6a4b"
-LAB_RESULTS = "Q_411a4cbd"
-ASSESSMENT = "Q_c7a47831"
-PRESCRIBED_MEDICATIONS = "Q_18449197"
-PRESCRIBED_INVESTIGATIONS = "Q_6924e026"
-PRESCRIBED_PROCEDURES = "Q_268e1cd3"
-PROCEDURES_PERFORMED = "Q_711db539"
-NOTES = "Q_fcc5ed63"
+CHIEF_COMPLAINT = Field("Chief Complaint", "10154-3", structured_type="symptom")
+SYMPTOMS = Field("Symptoms", "75325-1", structured_type="symptom")
+PAST_MEDICAL_HISTORY = Field(
+    "Past Medical History", "11348-0", structured_type="diagnosis"
+)
+MEDICATION_HISTORY = Field(
+    "Medication History", "10160-0", structured_type="medication_statement"
+)
+ALLERGIES = Field("Allergies", "48765-2", structured_type="allergy_intolerance")
+FAMILY_HISTORY = Field("Family History", "10157-6")
+VACCINATION_HISTORY = Field("Vaccination History", "11369-6")
+PHYSICAL_EXAMINATION = Field("Physical Examination", "29545-1")
+LAB_RESULTS = Field("Laboratory/Diagnostic Results", "30954-2")
+ASSESSMENT = Field("Assessment", "51848-0", structured_type="diagnosis")
+PRESCRIBED_MEDICATIONS = Field(
+    "Prescribed Medications", "29551-9", structured_type="medication_request"
+)
+PRESCRIBED_INVESTIGATIONS = Field(
+    "Prescribed Investigations", structured_type="service_request"
+)
+PRESCRIBED_PROCEDURES = Field(
+    "Prescribed Procedures", structured_type="service_request"
+)
+PROCEDURES_PERFORMED = Field(
+    "Procedures Performed", "29554-3", structured_type="procedure"
+)
+NOTES = Field("Notes", "48767-8")
+TRAVEL_HISTORY = Field("Travel History", "10182-4")
+TRAVEL_WORDS = re.compile(r"\b(travel\w*|visited|trip)\b", re.I)
 
-# Drug Allergies: a repeating group, one row per drug or drug class, and the fields inside it.
-DRUG_ALLERGIES = "Q_5bc6af12"
-DRUG = "Q_2b79b692"
-REACTION = "Q_e5ddd988"
-SEVERITY = "Q_bbf297b9"
-DRUG_ALLERGY_DETAILS = "Q_b591637e"
+ADMISSION = Field("IP Admission > Admission Recommended")
+ADMISSION_NOTES = Field("IP Admission > Admission Notes")
+ADMISSION_HEADINGS = {"ip admission", "admission"}
+NEGATED = re.compile(r"^\s*(no|not|none|nil)\b", re.I)
+
+# A repeating group, one row per referral.
+REFERRAL = Field("Referral", "57133-1")
+REFERRAL_HEADINGS = {"referral", "referrals"}
+# "Referral: <doctor> — <specialty> — <reason>", as vtt1 writes one.
+REFERRAL_PREFIX = re.compile(r"^\s*referral\s*:\s*", re.I)
+REFERRAL_SEPARATOR = re.compile(r"\s+[—–]\s+")
+
+# A repeating group, one row per drug or drug class; its fields are found inside the group.
+DRUG_ALLERGIES = Field("Drug Allergies", "52472-8")
+DRUG = "Drug / Drug Class"
+REACTION = "Reaction"
+SEVERITY = "Severity"
+DRUG_ALLERGY_DETAILS = "Details"
+# Record types with one question each. The others have two (Assessment and Past Medical History
+# are both diagnoses), so the one left on a form is not a safe stand-in for the other.
+SINGLE_QUESTION_TYPES = {
+    "allergy_intolerance",
+    "medication_request",
+    "medication_statement",
+    "procedure",
+}
 # FHIR reaction severity to the form's choices; anything else leaves the choice for the doctor.
 SEVERITIES = {"mild": "Mild", "moderate": "Moderate", "severe": "Severe"}
 
@@ -156,14 +217,24 @@ SEVERITIES = {"mild": "Mild", "moderate": "Moderate", "severe": "Severe"}
 CHIEF_COMPLAINTS_SECTION = "422843007"
 MEDICAL_HISTORY_SECTION = "371529009"
 
-# Headings that name a question in other words than its text. Referral is a repeating group
-# (answered per row, not as one text), so referral text goes to Notes.
-HEADING_ALIASES = {"advices": "advice"}
+# Headings that name a question in other words than its title.
+HEADING_ALIASES = {
+    "advices": "advice",
+    "history of present illness": "narrative",
+    "substance use": "other substance use",
+}
 
 INVESTIGATION_CLASSES = {"laboratory", "imaging"}
 # Laboratory procedure, imaging, and the diagnostic procedure vtt1 puts on lab orders.
 SNOMED_INVESTIGATIONS = {"108252007", "363679005", "103693007"}
 
+PROCEDURE_STATUSES = {
+    "completed",
+    "not_done",
+    "stopped",
+    "unknown",
+    "entered_in_error",
+}
 DIAGNOSIS_CLINICAL = {
     "active",
     "recurrence",
@@ -191,24 +262,25 @@ ALLERGY_VERIFICATION = {
 ALLERGY_CATEGORIES = {"food", "medication", "environment", "biologic"}
 # Verification statuses that say the patient does not have the allergy.
 NOT_AN_ALLERGY = {"refuted", "entered_in_error"}
+ALLERGY_TO = re.compile(r"^\s*allerg(y|ic) to\s+", re.I)
 
 
 @dataclass(frozen=True)
 class Vital:
-    link_id: str
+    key: str
     loinc: frozenset[str]
     names: frozenset[str]
     units: frozenset[str]
     integer: bool = False
 
 
-def vital(link_id, loinc, names, units, integer=False) -> Vital:
-    return Vital(link_id, frozenset(loinc), frozenset(names), frozenset(units), integer)
+def vital(key, loinc, names, units, integer=False) -> Vital:
+    return Vital(key, frozenset(loinc), frozenset(names), frozenset(units), integer)
 
 
-TEMPERATURE = "Q_3be70c64"
-SYSTOLIC = "Q_8e9dd68d"
-DIASTOLIC = "Q_0c7a68b3"
+TEMPERATURE = Field("Body Temperature (Cel)", "8310-5")
+SYSTOLIC = Field("Systolic Blood Pressure (mm[Hg])", "8480-6")
+DIASTOLIC = Field("Diastolic Blood Pressure (mm[Hg])", "8462-4")
 FAHRENHEIT_UNITS = {"[degf]", "°f", "f", "degf"}
 VITALS = [
     vital(
@@ -218,13 +290,13 @@ VITALS = [
         {"cel", "°c", "c", "degc"},
     ),
     vital(
-        "Q_6628dcfc",
+        Field("Pulse Rate (/min)", "8867-4"),
         {"8867-4"},
         {"pulse", "pulse rate", "heart rate"},
         {"/min", "bpm", "beats/min", "{beats}/min"},
     ),
     vital(
-        "Q_71b6b345",
+        Field("Respiratory Rate (/min)", "9279-1"),
         {"9279-1"},
         {"respiratory rate", "resp rate", "rr"},
         {"/min", "breaths/min", "{breaths}/min"},
@@ -242,16 +314,25 @@ VITALS = [
         {"mm[hg]", "mmhg"},
     ),
     vital(
-        "Q_1e516696",
+        Field("Oxygen Saturation (%)", "59408-5"),
         {"59408-5", "2708-6"},
         {"spo2", "oxygen saturation", "o2 saturation"},
         {"%"},
     ),
-    vital("Q_9f7bc117", {"8302-2"}, {"height", "body height"}, {"cm"}),
-    vital("Q_c5cd875e", {"29463-7"}, {"weight", "body weight"}, {"kg"}),
-    vital("Q_e00b7d6b", {"39156-5"}, {"bmi", "body mass index"}, {"kg/m2", "kg/m²"}),
     vital(
-        "Q_ed5d061c",
+        Field("Height (cm)", "8302-2"), {"8302-2"}, {"height", "body height"}, {"cm"}
+    ),
+    vital(
+        Field("Weight (kg)", "29463-7"), {"29463-7"}, {"weight", "body weight"}, {"kg"}
+    ),
+    vital(
+        Field("BMI (kg/m2)", "39156-5"),
+        {"39156-5"},
+        {"bmi", "body mass index"},
+        {"kg/m2", "kg/m²"},
+    ),
+    vital(
+        Field("Pain Score (0-10)", "72514-3"),
         {"72514-3"},
         {"pain score", "pain"},
         {"/10", "{score}"},
@@ -274,38 +355,90 @@ def unit_of(quantity: fhir.Quantity) -> str:
     return (quantity.code or quantity.unit or "").replace("Â", "").strip().lower()
 
 
-def questions_by_link_id(questions: list[dict]) -> dict[str, dict]:
-    """Every question the form keeps a flat answer for: non-repeating groups are walked, not answered."""
-    found = {}
-    for question in questions:
-        if question.get("type") == "group" and not question.get("repeats"):
-            found.update(questions_by_link_id(question.get("questions") or []))
-        else:
-            found[question["link_id"]] = question
-    return found
+def form_fields(questions: list[dict]) -> dict[str, dict]:
+    """Every question the form keeps an answer for, under each key find_field looks up.
+
+    Non-repeating groups are walked, not answered; a repeating group is one answer, its own
+    questions found with form_fields(group["questions"]). A key two questions share is dropped,
+    so an answer never lands in the wrong one of them.
+    """
+    fields: dict[str, dict] = {}
+    shared: set[str] = set()
+
+    def add(key: str, question: dict) -> None:
+        if key in fields:
+            shared.add(key)
+        fields[key] = question
+
+    def walk(items: list[dict], group: str | None) -> None:
+        for question in items:
+            if question.get("type") == "group" and not question.get("repeats"):
+                walk(question.get("questions") or [], question.get("text"))
+                continue
+            structured_type = question.get("structured_type")
+            if code := (question.get("code") or {}).get("code"):
+                add(code_key(structured_type, code), question)
+            if structured_type:
+                add(code_key(structured_type, None), question)
+            add(normalized(question.get("text")), question)
+            if group:
+                add(normalized(f"{group} > {question.get('text')}"), question)
+
+    walk(questions, None)
+    return {key: question for key, question in fields.items() if key not in shared}
+
+
+def code_key(structured_type: str | None, code: str | None) -> str:
+    return f"{structured_type or ''}|{code or ''}"
+
+
+def find_field(fields: dict[str, dict], key: str) -> dict | None:
+    """The question for a Field: by structured type and code, else by title, else the only question
+    of a record type that has just one. A plain string is a title. Never a question of another
+    structured type, whose form component could not read the answer."""
+    if not isinstance(key, Field):
+        return fields.get(normalized(key))
+    keys = [normalized(key)]
+    if key.code:
+        keys.insert(0, code_key(key.structured_type, key.code))
+    if key.structured_type in SINGLE_QUESTION_TYPES:
+        keys.append(code_key(key.structured_type, None))
+    return next(
+        (
+            fields[k]
+            for k in keys
+            if k in fields
+            and (fields[k].get("structured_type") or None) == key.structured_type
+        ),
+        None,
+    )
 
 
 @dataclass
 class Answers:
+    """Answers keyed by field title (see form_fields); draft_responses turns titles into questions."""
+
     rows: dict[str, list[dict]] = field(default_factory=dict)
     texts: dict[str, list[str]] = field(default_factory=dict)
     numbers: dict[str, float | int] = field(default_factory=dict)
-    # A repeating group's rows: each row maps the link id of a field in the group to its text.
+    # Dates and yes/no answers, as {"type": "date" | "dateTime" | "boolean", "value": ...}.
+    typed: dict[str, dict] = field(default_factory=dict)
+    # A repeating group's rows: each row maps a field title inside the group to its text.
     groups: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     age_source: str | None = None
 
-    def add_row(self, link_id: str, row: dict) -> None:
-        self.rows.setdefault(link_id, []).append(row)
+    def add_row(self, key: str, row: dict) -> None:
+        self.rows.setdefault(key, []).append(row)
 
-    def add_group_row(self, link_id: str, row: dict[str, str | None]) -> None:
-        filled = {field_id: text for field_id, text in row.items() if text}
+    def add_group_row(self, key: str, row: dict[str, str | None]) -> None:
+        filled = {title: text for title, text in row.items() if text}
         if filled:
-            self.groups.setdefault(link_id, []).append(filled)
+            self.groups.setdefault(key, []).append(filled)
 
-    def add_text(self, link_id: str, text: str | None) -> None:
+    def add_text(self, key: str, text: str | None) -> None:
         if text:
-            self.texts.setdefault(link_id, []).append(text)
+            self.texts.setdefault(key, []).append(text)
 
     def add_note(self, heading: str, text: str | None) -> None:
         if text:
@@ -324,11 +457,11 @@ class Answers:
 
 @dataclass
 class Builder:
-    """Reads one bundle's resources into Answers for the given questions."""
+    """Reads one bundle's resources into Answers for the form's fields (form_fields)."""
 
     encounter: Encounter
     user: User
-    questions: dict[str, dict]
+    fields: dict[str, dict]
     answers: Answers
     authored_on: str
     sections: dict[str, str] = field(default_factory=dict)
@@ -336,14 +469,17 @@ class Builder:
     def __post_init__(self):
         self.encounter_id = str(self.encounter.external_id)
         self.requester = UserSpec.serialize(self.user).to_json()
+        # Free-text fields a heading can name, by their own title.
         self.headings = {
-            normalized(q.get("text")): link_id
-            for link_id, q in self.questions.items()
-            if q.get("type") in ("text", "string")
+            key: q["text"]
+            for key, q in self.fields.items()
+            if key == normalized(q.get("text")) and q.get("type") in ("text", "string")
         }
 
     def add_bundle(self, bundle: fhir.Bundle) -> None:
         self.sections = section_codes(bundle)
+        for title, text in section_texts(bundle):
+            self.add_heading_text(title, text)
         for index, entry in enumerate(bundle.entry):
             resource_type = entry.resource.get("resourceType", "")
             if resource_type in IGNORED_RESOURCES | {"Organization", "Composition"}:
@@ -379,10 +515,30 @@ class Builder:
         return self.headings.get(HEADING_ALIASES.get(key, key))
 
     def add_heading_text(self, heading: str, text: str | None) -> None:
-        if link_id := self.heading_question(heading):
-            self.answers.add_text(link_id, text)
+        if normalized(heading) in REFERRAL_HEADINGS:
+            self.referral(text)
+            return
+        if normalized(heading) in ADMISSION_HEADINGS and text:
+            if not NEGATED.match(text):
+                # The form shows Admission Notes only once admission is recommended.
+                self.answers.typed[ADMISSION] = {"type": "boolean", "value": True}
+                self.answers.add_text(ADMISSION_NOTES, text)
+                return
+        if key := self.heading_question(heading):
+            self.answers.add_text(key, text)
         else:
             self.answers.add_note(heading, text)
+
+    def referral(self, text: str | None) -> None:
+        """One Referral row; text that is not doctor, specialty and reason goes whole to Reason."""
+        text = REFERRAL_PREFIX.sub("", text or "").strip()
+        parts = REFERRAL_SEPARATOR.split(text, maxsplit=2)
+        if len(parts) == 3:
+            doctor, specialty, reason = parts
+            row = {"Doctor": doctor, "Specialty": specialty, "Reason": reason}
+        else:
+            row = {"Reason": text}
+        self.answers.add_group_row(REFERRAL, row)
 
     # Readers, one per resource type.
 
@@ -391,15 +547,15 @@ class Builder:
         categories = {c.code for cat in condition.category for c in cat.coding}
         section = self.section_of(entry)
         if "encounter-diagnosis" in categories:
-            link_id, kind, category = ASSESSMENT, "diagnosis", "encounter_diagnosis"
+            key, kind, category = ASSESSMENT, "diagnosis", "encounter_diagnosis"
         elif "problem-list-item" in categories or section == MEDICAL_HISTORY_SECTION:
-            link_id, kind, category = (
+            key, kind, category = (
                 PAST_MEDICAL_HISTORY,
                 "diagnosis",
                 "chronic_condition",
             )
         elif section == CHIEF_COMPLAINTS_SECTION:
-            link_id, kind, category = CHIEF_COMPLAINT, "symptom", "problem_list_item"
+            key, kind, category = CHIEF_COMPLAINT, "symptom", "problem_list_item"
         else:
             self.answers.add_note(
                 "Condition", joined(condition.code.label, note_text(condition.note))
@@ -409,7 +565,7 @@ class Builder:
             "unconfirmed" if category == "encounter_diagnosis" else "confirmed"
         )
         self.clinical_row(
-            link_id,
+            key,
             kind,
             condition.code,
             category=category,
@@ -426,14 +582,12 @@ class Builder:
         )
 
     def clinical_row(
-        self, link_id, kind, concept, *, category, clinical, verification, onset, note
+        self, key, kind, concept, *, category, clinical, verification, onset, note
     ):
         """A symptom or diagnosis row, as CARE's form builds one; without a full code it goes to Notes."""
         code = full_code(concept, CONDITION_VALUESET)
         if code is None:
-            self.answers.add_note(
-                self.question_text(link_id), joined(concept.label, note)
-            )
+            self.answers.add_note(self.question_text(key), joined(concept.label, note))
             return
         row = {
             "code": code,
@@ -450,20 +604,28 @@ class Builder:
             row["note"] = note
         if kind == "diagnosis":
             row["dirty"] = True
-        self.answers.add_row(link_id, row)
+        self.answers.add_row(key, row)
 
     def allergy(self, entry: fhir.Entry) -> None:
         allergy = fhir.AllergyIntolerance.model_validate(entry.resource)
         if "medication" in allergy.category:
             self.drug_allergy(allergy)
             return
-        code = full_code(allergy.code, ALLERGY_VALUESET)
-        note = note_text(allergy.note)
-        if code is None:
+        note = joined(reaction_text(allergy), note_text(allergy.note))
+        if not self.allergy_row(allergy, note):
             self.answers.add_note(
                 self.question_text(ALLERGIES), joined(allergy.code.label, note)
             )
-            return
+
+    def allergy_row(self, allergy: fhir.AllergyIntolerance, note: str) -> bool:
+        """A row CARE files as an allergy record; False when the allergy has no code CARE accepts."""
+        code = allergy_code(allergy)
+        if code is None:
+            return False
+        label = allergy.code.label
+        if normalized(label) != normalized(code["display"]):
+            # The code may come from a text search: the doctor must see what was said.
+            note = joined(f"Stated as: {label}", note)
         row = {
             "code": code,
             "clinical_status": care_status(
@@ -482,12 +644,13 @@ class Builder:
         if note:
             row["note"] = note
         self.answers.add_row(ALLERGIES, row)
+        return True
 
     def drug_allergy(self, allergy: fhir.AllergyIntolerance) -> None:
-        """A drug allergy is a row of the form's Drug Allergies group; Allergies holds the rest.
+        """A drug allergy is an allergy record, plus a Drug Allergies row for its reaction and severity.
 
-        The group has no status fields, so a status other than active says so in Details, and one
-        the scribe marks as not an allergy at all goes to Notes rather than into the list.
+        Without a code the group row alone carries it. One the scribe marks as not an allergy at
+        all goes to Notes rather than into either list.
         """
         verification = care_status(
             allergy.verification_status, ALLERGY_VERIFICATION, "unconfirmed"
@@ -499,34 +662,26 @@ class Builder:
             )
             return
         clinical = care_status(allergy.clinical_status, ALLERGY_CLINICAL, "active")
-        reactions = allergy.reaction
-        manifestations = ", ".join(
-            m.concept.label
-            for r in reactions
-            for m in r.manifestation
-            if m.concept.label
-        )
-        # The most severe reaction the scribe names; an unknown word leaves the choice blank.
-        severities = [
-            SEVERITIES[r.severity] for r in reactions if r.severity in SEVERITIES
-        ]
-        severity = max(severities, key=list(SEVERITIES.values()).index, default=None)
         when = allergy.onset_date_time or allergy.onset_string
+        details = joined(
+            f"Since {when}" if when else None,
+            *(r.description for r in allergy.reaction),
+            *(note_text(r.note) for r in allergy.reaction),
+            note_text(allergy.note),
+        )
         self.answers.add_group_row(
             DRUG_ALLERGIES,
             {
                 DRUG: allergy.code.label,
-                REACTION: manifestations,
-                SEVERITY: severity,
+                REACTION: manifestations(allergy),
+                SEVERITY: worst_severity(allergy),
+                # The group has no status field, so a status other than active says so here.
                 DRUG_ALLERGY_DETAILS: joined(
-                    clinical.capitalize() if clinical != "active" else None,
-                    f"Since {when}" if when else None,
-                    *(r.description for r in reactions),
-                    *(note_text(r.note) for r in reactions),
-                    note_text(allergy.note),
+                    clinical.capitalize() if clinical != "active" else None, details
                 ),
             },
         )
+        self.allergy_row(allergy, joined(reaction_text(allergy), details))
 
     def medication_statement(self, entry: fhir.Entry) -> None:
         statement = fhir.MedicationStatement.model_validate(entry.resource)
@@ -613,13 +768,13 @@ class Builder:
             )
             self.answers.add_note(heading, joined(title, note))
             return
-        link_id = (
+        key = (
             PRESCRIBED_INVESTIGATIONS
             if definition.classification in INVESTIGATION_CLASSES
             else PRESCRIBED_PROCEDURES
         )
         self.answers.add_row(
-            link_id,
+            key,
             {
                 "activity_definition": definition.slug,
                 "encounter": self.encounter_id,
@@ -688,6 +843,9 @@ class Builder:
         habit = habit_of(observation)
         if habit is None:
             label = observation.code.label or "Social history"
+            if TRAVEL_WORDS.search(label):
+                self.answers.add_text(TRAVEL_HISTORY, observation_text(observation))
+                return
             if self.heading_question(label):
                 self.add_heading_text(label, observation_value(observation) or label)
             else:
@@ -717,11 +875,11 @@ class Builder:
         if spec is None or quantity is None or quantity.value is None:
             return False
         value, unit = quantity.value, unit_of(quantity)
-        if spec.link_id == TEMPERATURE and unit in FAHRENHEIT_UNITS:
+        if spec.key == TEMPERATURE and unit in FAHRENHEIT_UNITS:
             value, unit = round((value - 32) * 5 / 9, 1), "cel"
         if unit and unit not in spec.units:
             return False
-        self.answers.numbers[spec.link_id] = int(value) if spec.integer else value
+        self.answers.numbers[spec.key] = int(value) if spec.integer else value
         return True
 
     def blood_pressure_components(self, observation: fhir.Observation) -> bool:
@@ -762,9 +920,31 @@ class Builder:
 
     def procedure(self, entry: fhir.Entry) -> None:
         procedure = fhir.Procedure.model_validate(entry.resource)
-        self.answers.add_text(
+        note = note_text(procedure.note)
+        code = full_code(procedure.code, PROCEDURE_RECORD_VALUESET)
+        label = procedure.code.label
+        if code is None:
+            self.answers.add_note(
+                self.question_text(PROCEDURES_PERFORMED), joined(label, note)
+            )
+            return
+        if normalized(label) != normalized(code["display"]):
+            note = joined(f"Stated as: {label}", note)
+        self.answers.add_row(
             PROCEDURES_PERFORMED,
-            joined(procedure.code.label, note_text(procedure.note)),
+            {
+                "status": care_status(
+                    procedure.status, PROCEDURE_STATUSES, "completed"
+                ),
+                "category": [],
+                "code": code,
+                "occurrence": {},
+                "body_site": [],
+                "reason": [],
+                "note": note,
+                "encounter": self.encounter_id,
+                "dirty": True,
+            },
         )
 
     def communication(self, entry: fhir.Entry) -> None:
@@ -794,8 +974,8 @@ class Builder:
         )
         self.add_heading_text("Follow-up", text)
 
-    def question_text(self, link_id: str) -> str:
-        return (self.questions.get(link_id) or {}).get("text") or link_id
+    def question_text(self, key: str) -> str:
+        return (find_field(self.fields, key) or {}).get("text") or key
 
 
 READERS = {
@@ -935,6 +1115,53 @@ def checked_dosage(dosage: fhir.Dosage) -> dict:
     ):
         del instruction["route"]
     return instruction
+
+
+def allergy_code(allergy: fhir.AllergyIntolerance) -> dict | None:
+    """The substance, as CARE records an allergy; the scribe may name the finding instead
+    ("Allergy to sulfonamide"). A drug is never guessed: only a substance of that exact name."""
+    substance = ALLERGY_TO.sub("", allergy.code.label).strip()
+    code = full_code(
+        fhir.CodeableConcept(coding=allergy.code.coding, text=substance),
+        ALLERGY_VALUESET,
+    )
+    if code is None or "medication" not in allergy.category:
+        return code
+    own = {c.code for c in allergy.code.coding if c.code}
+    if code["code"] in own or normalized(code["display"]) == normalized(substance):
+        return code
+    logger.info(
+        "vaarta drug allergy without a record code=%s reason=%s",
+        next(iter(own), None),
+        "no_exact_substance",
+    )
+    return None
+
+
+def manifestations(allergy: fhir.AllergyIntolerance) -> str:
+    return ", ".join(
+        m.concept.label
+        for r in allergy.reaction
+        for m in r.manifestation
+        if m.concept.label
+    )
+
+
+def worst_severity(allergy: fhir.AllergyIntolerance) -> str | None:
+    """The most severe reaction the scribe names; an unknown word leaves the choice blank."""
+    named = [
+        SEVERITIES[r.severity] for r in allergy.reaction if r.severity in SEVERITIES
+    ]
+    return max(named, key=list(SEVERITIES.values()).index, default=None)
+
+
+def reaction_text(allergy: fhir.AllergyIntolerance) -> str:
+    """Reaction and severity as words: CARE's allergy record has no fields for them."""
+    reaction, severity = manifestations(allergy), worst_severity(allergy)
+    return joined(
+        f"Reaction: {reaction}" if reaction else None,
+        f"Severity: {severity}" if severity else None,
+    )
 
 
 def is_absent(observation: fhir.Observation) -> bool:
@@ -1099,6 +1326,31 @@ def section_codes(bundle: fhir.Bundle) -> dict[str, str]:
     return found
 
 
+def section_texts(bundle: fhir.Bundle) -> list[tuple[str, str]]:
+    """Title and plain text of each Composition section that is only narrative, such as vtt1's
+    History of Present Illness. A section with entries repeats what those resources say."""
+    found = []
+
+    def walk(sections: list[fhir.CompositionSection]) -> None:
+        for section in sections:
+            if section.text and not section.entry and not section.section:
+                if text := plain_text(section.text.div):
+                    found.append((section.title or "Notes", text))
+            walk(section.section)
+
+    for entry in bundle.entry:
+        if entry.resource.get("resourceType") == "Composition":
+            walk(fhir.Composition.model_validate(entry.resource).section)
+    return found
+
+
+def plain_text(div: str) -> str:
+    """A FHIR narrative without its XHTML markup, one line per break or block."""
+    text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr)>", "\n", div)
+    lines = html.unescape(re.sub(r"<[^>]+>", "", text)).splitlines()
+    return "\n".join(line.strip() for line in lines if line.strip())
+
+
 def build_answers(
     bundles: list[fhir.Bundle],
     encounter: Encounter,
@@ -1110,7 +1362,7 @@ def build_answers(
     builder = Builder(
         encounter=encounter,
         user=user,
-        questions=questions_by_link_id(questionnaire.questions),
+        fields=form_fields(questionnaire.questions),
         answers=answers,
         authored_on=authored_on.isoformat(),
     )
@@ -1120,7 +1372,34 @@ def build_answers(
     age, answers.age_source = patient_age(encounter, bundles, authored_on.date())
     if age is not None:
         answers.numbers[AGE] = age
+    add_visit_details(answers, bundles, encounter)
     return answers
+
+
+def add_visit_details(
+    answers: Answers, bundles: list[fhir.Bundle], encounter: Encounter
+) -> None:
+    """Demographics and visit time from CARE's own records; only the visit type is the scribe's."""
+    patient = encounter.patient
+    if patient.date_of_birth:
+        # A time without a zone, so the browser does not shift the day.
+        answers.typed[DATE_OF_BIRTH] = {
+            "type": "date",
+            "value": f"{patient.date_of_birth.isoformat()}T00:00:00",
+        }
+    if patient.gender:
+        answers.add_text(GENDER, GENDERS.get(patient.gender, "Other"))
+    answers.add_text(CONTACT, patient.phone_number)
+    if start := (encounter.period or {}).get("start"):
+        answers.typed[VISIT_TIME] = {"type": "dateTime", "value": str(start)}
+    for bundle in bundles:
+        for entry in bundle.entry:
+            if entry.resource.get("resourceType") != "Encounter":
+                continue
+            for kind in entry.resource.get("type") or []:
+                label = fhir.CodeableConcept.model_validate(kind).label
+                if visit_type := VISIT_TYPES.get(normalized(label)):
+                    answers.texts[VISIT_TYPE] = [visit_type]
 
 
 def patient_age(
@@ -1166,52 +1445,137 @@ def plausible(age: int) -> int | None:
 def draft_responses(
     answers: Answers, questionnaire: Questionnaire
 ) -> tuple[list[dict], int]:
-    """The form's answer list; returns (responses, answers the questionnaire has no question for)."""
-    questions = questions_by_link_id(questionnaire.questions)
-    responses, unmatched = [], 0
+    """The form's answer list; returns (responses, field titles the form has no question for).
 
-    def response(link_id: str, values: list[dict]) -> None:
+    Answers are keyed by field title. A title the current form lacks (renamed or removed) has its
+    content written to Notes, so the doctor still sees it, and is logged with a stable reason.
+    """
+    fields = form_fields(questionnaire.questions)
+    rows: dict[str, tuple[dict, list[dict]]] = {}
+    texts: dict[str, tuple[dict, list[str]]] = {}
+    numbers: dict[str, tuple[dict, float | int]] = {}
+    groups: dict[str, tuple[dict, list[dict[str, str]]]] = {}
+    orphans: list[str] = []
+    unmatched = 0
+
+    def question_for(key: str) -> dict | None:
         nonlocal unmatched
-        question = questions.get(link_id)
+        question = find_field(fields, key)
         if question is None:
             unmatched += 1
-            return
-        responses.append(
-            {
-                "question_id": question["id"],
-                "link_id": link_id,
-                "structured_type": question.get("structured_type") or None,
-                "values": values,
-            }
-        )
+            logger.warning(
+                "vaarta draft field missing questionnaire=%s field=%s reason=%s",
+                questionnaire.external_id,
+                key,
+                "field_not_found",
+            )
+        return question
 
-    for link_id, rows in answers.rows.items():
-        structured_type = (questions.get(link_id) or {}).get("structured_type")
-        response(link_id, [{"type": structured_type, "value": rows}])
-    for link_id, lines in answers.texts.items():
-        response(link_id, [{"type": "string", "value": "\n".join(lines)}])
-    for link_id, number in answers.numbers.items():
-        response(link_id, [{"type": "number", "value": number}])
-    for link_id, rows in answers.groups.items():
-        response(link_id, [])
-        if group := questions.get(link_id):
-            fields = questions_by_link_id(group.get("questions") or [])
-            responses[-1]["sub_results"] = [group_row(fields, row) for row in rows]
-    return responses, unmatched
-
-
-def group_row(fields: dict[str, dict], row: dict[str, str]) -> list[dict]:
-    """One entry of a repeating group, the shape CARE's form keeps in sub_results."""
-    return [
-        {
-            "question_id": fields[link_id]["id"],
-            "link_id": link_id,
-            "structured_type": None,
-            "values": [{"type": "string", "value": text}],
-        }
-        for link_id, text in row.items()
-        if link_id in fields
+    for key, found in answers.rows.items():
+        if question := question_for(key):
+            rows.setdefault(question["link_id"], (question, []))[1].extend(found)
+        else:
+            orphans += [f"{key}: {row_label(row)}" for row in found]
+    for key, lines in answers.texts.items():
+        if question := question_for(key):
+            texts.setdefault(question["link_id"], (question, []))[1].extend(lines)
+        else:
+            orphans += [f"{key}: {line}" for line in lines]
+    for key, number in answers.numbers.items():
+        if question := question_for(key):
+            numbers[question["link_id"]] = (question, number)
+        else:
+            orphans.append(f"{key}: {number}")
+    typed: list[dict] = []
+    for key, value in answers.typed.items():
+        if question := question_for(key):
+            typed.append(response(question, [value]))
+    for key, found in answers.groups.items():
+        if question := question_for(key):
+            groups.setdefault(question["link_id"], (question, []))[1].extend(found)
+        else:
+            orphans += [f"{key}: {group_row_label(row)}" for row in found]
+    group_responses = [
+        group_response(question, found, questionnaire, orphans)
+        for question, found in groups.values()
     ]
+    if orphans:
+        if notes := find_field(fields, NOTES):
+            texts.setdefault(notes["link_id"], (notes, []))[1].extend(orphans)
+        else:
+            logger.warning(
+                "vaarta draft answers dropped questionnaire=%s count=%s reason=%s",
+                questionnaire.external_id,
+                len(orphans),
+                "notes_field_not_found",
+            )
+
+    responses = [
+        response(question, [{"type": question.get("structured_type"), "value": found}])
+        for question, found in rows.values()
+    ]
+    responses += [
+        response(question, [{"type": "string", "value": "\n".join(lines)}])
+        for question, lines in texts.values()
+    ]
+    responses += [
+        response(question, [{"type": "number", "value": number}])
+        for question, number in numbers.values()
+    ]
+    return responses + typed + group_responses, unmatched
+
+
+def response(question: dict, values: list[dict]) -> dict:
+    """One answer, the shape CARE's form keeps in a draft."""
+    return {
+        "question_id": question["id"],
+        "link_id": question["link_id"],
+        "structured_type": question.get("structured_type") or None,
+        "values": values,
+    }
+
+
+def group_response(
+    group: dict,
+    found: list[dict[str, str]],
+    questionnaire: Questionnaire,
+    orphans: list[str],
+) -> dict:
+    """A repeating group: no values of its own, one sub_results row of answers per entry.
+
+    A field the group lacks has its text added to orphans, for Notes."""
+    fields = form_fields(group.get("questions") or [])
+    sub_results = []
+    for row in found:
+        answers = []
+        for title, text in row.items():
+            question = find_field(fields, title)
+            if question is None:
+                key = f"{group.get('text')} > {title}"
+                logger.warning(
+                    "vaarta draft field missing questionnaire=%s field=%s reason=%s",
+                    questionnaire.external_id,
+                    key,
+                    "field_not_found",
+                )
+                orphans.append(f"{key}: {text}")
+                continue
+            answers.append(response(question, [{"type": "string", "value": text}]))
+        if answers:
+            sub_results.append(answers)
+    return {**response(group, []), "sub_results": sub_results}
+
+
+def row_label(row: dict) -> str:
+    """What a structured row is, for Notes when its field is gone."""
+    for name in ("code", "medication"):
+        if isinstance(row.get(name), dict) and row[name].get("display"):
+            return row[name]["display"]
+    return (row.get("service_request") or {}).get("title") or "entry"
+
+
+def group_row_label(row: dict[str, str]) -> str:
+    return "; ".join(f"{title}: {text}" for title, text in row.items())
 
 
 def save_draft(
