@@ -194,6 +194,7 @@ REFERRAL = Field("Referral", "57133-1")
 REFERRAL_HEADINGS = {"referral", "referrals"}
 # "Referral: <doctor> — <specialty> — <reason>", as vtt1 writes one.
 REFERRAL_PREFIX = re.compile(r"^\s*referral\s*:\s*", re.I)
+REFERRAL_TITLE = re.compile(r"^\s*referral\s+to\s+", re.I)
 REFERRAL_SEPARATOR = re.compile(r"\s+[—–]\s+")
 
 # A repeating group, one row per drug or drug class; its fields are found inside the group.
@@ -227,6 +228,8 @@ HEADING_ALIASES = {
 INVESTIGATION_CLASSES = {"laboratory", "imaging"}
 # Laboratory procedure, imaging, and the diagnostic procedure vtt1 puts on lab orders.
 SNOMED_INVESTIGATIONS = {"108252007", "363679005", "103693007"}
+# Patient referral, the category vtt1 puts on a referral's ServiceRequest.
+SNOMED_REFERRAL = "3457005"
 
 PROCEDURE_STATUSES = {
     "completed",
@@ -540,6 +543,18 @@ class Builder:
             row = {"Reason": text}
         self.answers.add_group_row(REFERRAL, row)
 
+    def referral_order(self, order: fhir.ServiceRequest) -> None:
+        """One Referral row: performer, the specialty in "Referral to <specialty>", and the reason."""
+        reasons = [r.concept.label for r in order.reason]
+        self.answers.add_group_row(
+            REFERRAL,
+            {
+                "Doctor": joined(*(p.display for p in order.performer)),
+                "Specialty": REFERRAL_TITLE.sub("", order.code.concept.label).strip(),
+                "Reason": "\n".join(t for t in (*reasons, note_text(order.note)) if t),
+            },
+        )
+
     # Readers, one per resource type.
 
     def condition(self, entry: fhir.Entry) -> None:
@@ -750,6 +765,10 @@ class Builder:
     def service_request(self, entry: fhir.Entry) -> None:
         """An order becomes a structured row only through a facility ActivityDefinition with its code."""
         order = fhir.ServiceRequest.model_validate(entry.resource)
+        snomed = {c.code for cat in order.category for c in cat.coding}
+        if SNOMED_REFERRAL in snomed:
+            self.referral_order(order)
+            return
         title = order.code.concept.label
         note = note_text(order.note)
         code = full_code(order.code.concept, PROCEDURE_VALUESET)
@@ -760,7 +779,6 @@ class Builder:
                 # Filed as the facility's broader test; the note keeps what was ordered.
                 note = joined(f"Ordered as: {title}", note)
         if definition is None:
-            snomed = {c.code for cat in order.category for c in cat.coding}
             heading = (
                 "Investigation advice"
                 if snomed & SNOMED_INVESTIGATIONS

@@ -210,17 +210,23 @@ class Observation(FhirModel):
     component: list[ObservationComponent] = []
 
 
+class Performer(FhirModel):
+    display: str | None = None
+
+
 class ServiceRequest(FhirModel):
     intent: str | None = None
     category: list[CodeableConcept] = []
     code: CodeableReference
+    performer: list[Performer] = []
+    reason: list[CodeableReference] = []
     note: list[Annotation] = []
 
     @model_validator(mode="before")
     @classmethod
     def from_r4(cls, data):
         if isinstance(data, dict) and "code" in data:
-            return {**data, "code": r4_concept(data["code"])}
+            return r4_reason({**data, "code": r4_concept(data["code"])})
         return data
 
 

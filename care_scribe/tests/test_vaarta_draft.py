@@ -1058,6 +1058,54 @@ class VaartaDraftTests(CareAPITestBase):
             },
         )
 
+    def referral_order(self, text: str, **fields) -> dict:
+        order = self.order("unused", text)
+        order["resource"] |= {
+            "category": [{"coding": [{"system": SNOMED, "code": "3457005"}]}],
+            "code": {"text": text},
+            **fields,
+        }
+        return order
+
+    def test_order_in_the_referral_category_is_a_referral_row(self, _search):
+        answers = self.answers(
+            bundle(
+                self.referral_order(
+                    "Referral to Cardiology",
+                    performer=[{"display": "Dr. A"}],
+                    reasonCode=[{"text": "ECG changes."}],
+                ),
+                self.referral_order(
+                    "Referral to Endocrinology",
+                    performer=[{"display": "Dr. B"}],
+                    reasonCode=[{"text": "Diabetes control."}],
+                    note=[{"text": "Before surgery"}],
+                ),
+            )
+        )
+
+        self.assertEqual(
+            answers.groups[REFERRAL],
+            [
+                {
+                    "Doctor": "Dr. A",
+                    "Specialty": "Cardiology",
+                    "Reason": "ECG changes.",
+                },
+                {
+                    "Doctor": "Dr. B",
+                    "Specialty": "Endocrinology",
+                    "Reason": "Diabetes control.\nBefore surgery",
+                },
+            ],
+        )
+        self.assertNotIn(NOTES, answers.texts)
+
+    def test_referral_order_with_other_wording_keeps_its_whole_title(self, _search):
+        answers = self.answers(bundle(self.referral_order("Cardiac opinion")))
+
+        self.assertEqual(answers.groups[REFERRAL], [{"Specialty": "Cardiac opinion"}])
+
     def test_referral_in_another_form_goes_whole_to_reason(self, _search):
         self.assertEqual(
             self.referral("See a cardiologist before admission"),
