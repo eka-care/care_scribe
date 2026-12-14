@@ -98,6 +98,30 @@ class Condition(FhirModel):
     note: list[Annotation] = []
 
 
+class AllergyReaction(FhirModel):
+    # R5 wraps each manifestation as a CodeableReference; R4 sends the CodeableConcept itself.
+    manifestation: list[CodeableReference] = []
+    severity: str | None = None
+    description: str | None = None
+    note: list[Annotation] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def r4_manifestation(cls, data):
+        if not isinstance(data, dict):
+            return data
+        items = data.get("manifestation") or []
+        return {
+            **data,
+            "manifestation": [
+                item
+                if isinstance(item, dict) and "concept" in item
+                else {"concept": item}
+                for item in items
+            ],
+        }
+
+
 class AllergyIntolerance(FhirModel):
     clinical_status: CodeableConcept | None = None
     verification_status: CodeableConcept | None = None
@@ -106,6 +130,7 @@ class AllergyIntolerance(FhirModel):
     onset_string: str | None = None
     onset_date_time: str | None = None
     note: list[Annotation] = []
+    reaction: list[AllergyReaction] = []
 
 
 # R4 bundles (the ABDM profiles Vaarta publishes) name a few fields differently from R5; they are read as R5 here.

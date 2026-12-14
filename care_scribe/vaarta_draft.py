@@ -1,4 +1,4 @@
-"""A Vaarta FHIR bundle as answers to the nha-vtt questionnaire, saved as a CARE draft the doctor reviews and submits.
+"""A Vaarta FHIR bundle as answers to the nha_vtt questionnaire, saved as a CARE draft the doctor reviews and submits.
 
 Nothing here writes a clinical record: CARE files the records when the doctor submits the draft.
 The draft is the shape CARE's own form saves (`response_dump.questionnaireResponses`), so the form's
@@ -47,7 +47,7 @@ from care_scribe.snomed_in import generic_for, is_india_code
 logger = logging.getLogger(__name__)
 
 ROUTE_VALUESET = "system-route"
-REVIEW_OF_SYSTEMS = "Q_464bfb43"
+REVIEW_OF_SYSTEMS = "Q_73f40348"
 ADVICE_HEADING = "Advice"
 
 
@@ -63,20 +63,20 @@ class Habit:
 HABITS = (
     # Tobacco chewing first: "tobacco" alone must not read as smoking.
     Habit(
-        "Q_510bc9ed",
-        "Q_916503a9",
+        "Q_32d8353a",
+        "Q_2de5ebb4",
         frozenset({"81703003"}),
         ("chew", "gutka", "gutkha", "paan", "khaini"),
     ),
     Habit(
-        "Q_e16f97c8",
-        "Q_a032f049",
+        "Q_5b340002",
+        "Q_8ac2de2a",
         frozenset({"77176002", "8517006", "266919005"}),
         ("smok", "cigar", "bidi", "beedi"),
     ),
     Habit(
-        "Q_fc46da05",
-        "Q_ba446610",
+        "Q_44161c70",
+        "Q_85eb417e",
         frozenset({"365967005", "219006", "82581004", "105542008"}),
         ("alcohol", "drink"),
     ),
@@ -120,28 +120,37 @@ SYSTOLIC_LOINC = "8480-6"
 DIASTOLIC_LOINC = "8462-4"
 
 # Patient Demographics > Name and Age (years), filled from CARE's patient record.
-PATIENT_NAME = "Q_fbd6a1d3"
-AGE = "Q_f0021bb9"
+PATIENT_NAME = "Q_580ff78f"
+AGE = "Q_6dcb1e33"
 BIRTH_DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
 MAX_AGE = 150
 SNOMED = "http://snomed.info/sct"
 
-# nha-vtt link ids (the questionnaire JSON CARE holds as slug nha-vtt).
-CHIEF_COMPLAINT = "Q_3185543b"
-SYMPTOMS = "Q_a790df52"
-PAST_MEDICAL_HISTORY = "Q_1b57ab36"
-MEDICATION_HISTORY = "Q_1391785c"
-ALLERGIES = "Q_076d9a56"
-FAMILY_HISTORY = "Q_0427ab4d"
-VACCINATION_HISTORY = "Q_4c44e966"
-PHYSICAL_EXAMINATION = "Q_81b2efbf"
-LAB_RESULTS = "Q_c79391c7"
-ASSESSMENT = "Q_11fbb829"
-PRESCRIBED_MEDICATIONS = "Q_41e4db15"
-PRESCRIBED_INVESTIGATIONS = "Q_75fd9ab3"
-PRESCRIBED_PROCEDURES = "Q_df3ed5af"
-PROCEDURES_PERFORMED = "Q_60984ebd"
-NOTES = "Q_9e8ab2d5"
+# nha_vtt link ids (the questionnaire JSON CARE holds as slug nha_vtt).
+CHIEF_COMPLAINT = "Q_80c2e53b"
+SYMPTOMS = "Q_5ffa8faa"
+PAST_MEDICAL_HISTORY = "Q_9036b98a"
+MEDICATION_HISTORY = "Q_9aa8f344"
+ALLERGIES = "Q_160c7410"
+FAMILY_HISTORY = "Q_17d4c354"
+VACCINATION_HISTORY = "Q_5242d979"
+PHYSICAL_EXAMINATION = "Q_39eb6a4b"
+LAB_RESULTS = "Q_411a4cbd"
+ASSESSMENT = "Q_c7a47831"
+PRESCRIBED_MEDICATIONS = "Q_18449197"
+PRESCRIBED_INVESTIGATIONS = "Q_6924e026"
+PRESCRIBED_PROCEDURES = "Q_268e1cd3"
+PROCEDURES_PERFORMED = "Q_711db539"
+NOTES = "Q_fcc5ed63"
+
+# Drug Allergies: a repeating group, one row per drug or drug class, and the fields inside it.
+DRUG_ALLERGIES = "Q_5bc6af12"
+DRUG = "Q_2b79b692"
+REACTION = "Q_e5ddd988"
+SEVERITY = "Q_bbf297b9"
+DRUG_ALLERGY_DETAILS = "Q_b591637e"
+# FHIR reaction severity to the form's choices; anything else leaves the choice for the doctor.
+SEVERITIES = {"mild": "Mild", "moderate": "Moderate", "severe": "Severe"}
 
 # ABDM OPConsult Composition section codes (SNOMED).
 CHIEF_COMPLAINTS_SECTION = "422843007"
@@ -180,6 +189,8 @@ ALLERGY_VERIFICATION = {
     "entered_in_error",
 }
 ALLERGY_CATEGORIES = {"food", "medication", "environment", "biologic"}
+# Verification statuses that say the patient does not have the allergy.
+NOT_AN_ALLERGY = {"refuted", "entered_in_error"}
 
 
 @dataclass(frozen=True)
@@ -195,9 +206,9 @@ def vital(link_id, loinc, names, units, integer=False) -> Vital:
     return Vital(link_id, frozenset(loinc), frozenset(names), frozenset(units), integer)
 
 
-TEMPERATURE = "Q_a54e64ed"
-SYSTOLIC = "Q_1a0cd393"
-DIASTOLIC = "Q_eee2f463"
+TEMPERATURE = "Q_3be70c64"
+SYSTOLIC = "Q_8e9dd68d"
+DIASTOLIC = "Q_0c7a68b3"
 FAHRENHEIT_UNITS = {"[degf]", "°f", "f", "degf"}
 VITALS = [
     vital(
@@ -207,13 +218,13 @@ VITALS = [
         {"cel", "°c", "c", "degc"},
     ),
     vital(
-        "Q_83dacec9",
+        "Q_6628dcfc",
         {"8867-4"},
         {"pulse", "pulse rate", "heart rate"},
         {"/min", "bpm", "beats/min", "{beats}/min"},
     ),
     vital(
-        "Q_68b8596d",
+        "Q_71b6b345",
         {"9279-1"},
         {"respiratory rate", "resp rate", "rr"},
         {"/min", "breaths/min", "{breaths}/min"},
@@ -231,16 +242,16 @@ VITALS = [
         {"mm[hg]", "mmhg"},
     ),
     vital(
-        "Q_e9bc20c4",
+        "Q_1e516696",
         {"59408-5", "2708-6"},
         {"spo2", "oxygen saturation", "o2 saturation"},
         {"%"},
     ),
-    vital("Q_7f861be7", {"8302-2"}, {"height", "body height"}, {"cm"}),
-    vital("Q_eaed3553", {"29463-7"}, {"weight", "body weight"}, {"kg"}),
-    vital("Q_9b9f95b4", {"39156-5"}, {"bmi", "body mass index"}, {"kg/m2", "kg/m²"}),
+    vital("Q_9f7bc117", {"8302-2"}, {"height", "body height"}, {"cm"}),
+    vital("Q_c5cd875e", {"29463-7"}, {"weight", "body weight"}, {"kg"}),
+    vital("Q_e00b7d6b", {"39156-5"}, {"bmi", "body mass index"}, {"kg/m2", "kg/m²"}),
     vital(
-        "Q_db9d322e",
+        "Q_ed5d061c",
         {"72514-3"},
         {"pain score", "pain"},
         {"/10", "{score}"},
@@ -279,11 +290,18 @@ class Answers:
     rows: dict[str, list[dict]] = field(default_factory=dict)
     texts: dict[str, list[str]] = field(default_factory=dict)
     numbers: dict[str, float | int] = field(default_factory=dict)
+    # A repeating group's rows: each row maps the link id of a field in the group to its text.
+    groups: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     age_source: str | None = None
 
     def add_row(self, link_id: str, row: dict) -> None:
         self.rows.setdefault(link_id, []).append(row)
+
+    def add_group_row(self, link_id: str, row: dict[str, str | None]) -> None:
+        filled = {field_id: text for field_id, text in row.items() if text}
+        if filled:
+            self.groups.setdefault(link_id, []).append(filled)
 
     def add_text(self, link_id: str, text: str | None) -> None:
         if text:
@@ -298,6 +316,7 @@ class Answers:
             "rows": sum(len(r) for r in self.rows.values()),
             "texts": sum(len(t) for t in self.texts.values()),
             "numbers": len(self.numbers),
+            "group_rows": sum(len(g) for g in self.groups.values()),
             "skipped": len(self.skipped),
             "age_source": self.age_source or "none",
         }
@@ -435,6 +454,9 @@ class Builder:
 
     def allergy(self, entry: fhir.Entry) -> None:
         allergy = fhir.AllergyIntolerance.model_validate(entry.resource)
+        if "medication" in allergy.category:
+            self.drug_allergy(allergy)
+            return
         code = full_code(allergy.code, ALLERGY_VALUESET)
         note = note_text(allergy.note)
         if code is None:
@@ -460,6 +482,51 @@ class Builder:
         if note:
             row["note"] = note
         self.answers.add_row(ALLERGIES, row)
+
+    def drug_allergy(self, allergy: fhir.AllergyIntolerance) -> None:
+        """A drug allergy is a row of the form's Drug Allergies group; Allergies holds the rest.
+
+        The group has no status fields, so a status other than active says so in Details, and one
+        the scribe marks as not an allergy at all goes to Notes rather than into the list.
+        """
+        verification = care_status(
+            allergy.verification_status, ALLERGY_VERIFICATION, "unconfirmed"
+        )
+        if verification in NOT_AN_ALLERGY:
+            self.answers.add_note(
+                "Drug allergy ruled out",
+                joined(allergy.code.label, note_text(allergy.note)),
+            )
+            return
+        clinical = care_status(allergy.clinical_status, ALLERGY_CLINICAL, "active")
+        reactions = allergy.reaction
+        manifestations = ", ".join(
+            m.concept.label
+            for r in reactions
+            for m in r.manifestation
+            if m.concept.label
+        )
+        # The most severe reaction the scribe names; an unknown word leaves the choice blank.
+        severities = [
+            SEVERITIES[r.severity] for r in reactions if r.severity in SEVERITIES
+        ]
+        severity = max(severities, key=list(SEVERITIES.values()).index, default=None)
+        when = allergy.onset_date_time or allergy.onset_string
+        self.answers.add_group_row(
+            DRUG_ALLERGIES,
+            {
+                DRUG: allergy.code.label,
+                REACTION: manifestations,
+                SEVERITY: severity,
+                DRUG_ALLERGY_DETAILS: joined(
+                    clinical.capitalize() if clinical != "active" else None,
+                    f"Since {when}" if when else None,
+                    *(r.description for r in reactions),
+                    *(note_text(r.note) for r in reactions),
+                    note_text(allergy.note),
+                ),
+            },
+        )
 
     def medication_statement(self, entry: fhir.Entry) -> None:
         statement = fhir.MedicationStatement.model_validate(entry.resource)
@@ -1125,7 +1192,26 @@ def draft_responses(
         response(link_id, [{"type": "string", "value": "\n".join(lines)}])
     for link_id, number in answers.numbers.items():
         response(link_id, [{"type": "number", "value": number}])
+    for link_id, rows in answers.groups.items():
+        response(link_id, [])
+        if group := questions.get(link_id):
+            fields = questions_by_link_id(group.get("questions") or [])
+            responses[-1]["sub_results"] = [group_row(fields, row) for row in rows]
     return responses, unmatched
+
+
+def group_row(fields: dict[str, dict], row: dict[str, str]) -> list[dict]:
+    """One entry of a repeating group, the shape CARE's form keeps in sub_results."""
+    return [
+        {
+            "question_id": fields[link_id]["id"],
+            "link_id": link_id,
+            "structured_type": None,
+            "values": [{"type": "string", "value": text}],
+        }
+        for link_id, text in row.items()
+        if link_id in fields
+    ]
 
 
 def save_draft(

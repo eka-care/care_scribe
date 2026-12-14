@@ -31,7 +31,7 @@ DEFAULTS = {
         "https://vtt1.nha.gov.in",
         "https://cdacchndstvals3arc.ipstorage.tatacommunications.com",
     ],
-    "VAARTA_QUESTIONNAIRE": "nha-vtt",
+    "VAARTA_QUESTIONNAIRE": "nha_vtt",
     # Empty: core CURRENT_DOMAIN.
     "FRONTEND_URL": "",
     # Empty: the URL the handoff request came in on.

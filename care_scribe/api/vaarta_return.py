@@ -130,7 +130,7 @@ def draft_notes(
     doc_urls: list[str],
     session_id: str,
 ) -> tuple[Questionnaire, FormSubmission, dict]:
-    """Saves the notes as one nha-vtt draft for the doctor; returns (questionnaire, draft, counts for the log)."""
+    """Saves the notes as one Vaarta questionnaire draft for the doctor; returns (questionnaire, draft, counts for the log)."""
     if not AuthorizationController.call(
         "can_submit_encounter_questionnaire_obj", user, encounter
     ):

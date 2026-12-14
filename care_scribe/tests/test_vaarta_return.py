@@ -66,7 +66,7 @@ class VaartaReturnTests(CareAPITestBase):
             encounter_class="amb",
         )
         self.questionnaire = Questionnaire.objects.create(
-            slug="nha-vtt",
+            slug="nha_vtt",
             title="Clinical Consultation Note",
             version="1.0",
             subject_type="encounter",
