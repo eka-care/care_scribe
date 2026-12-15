@@ -153,7 +153,9 @@ def draft_notes(
     now = care_now()
     try:
         with prefetched_codes(lookups):
-            answers = build_answers(bundles, encounter, user, questionnaire, now)
+            answers = build_answers(
+                bundles, encounter, user, questionnaire, now, session_id
+            )
     except InvalidEntryError as e:
         # The entry's field names (never its values) show what shape the scribe sent.
         resource = next(

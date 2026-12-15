@@ -358,6 +358,11 @@ def unit_of(quantity: fhir.Quantity) -> str:
     return (quantity.code or quantity.unit or "").replace("Â", "").strip().lower()
 
 
+def log_safe(value: object) -> str:
+    """An id or code from the scribe as one short log token, so it cannot forge or break a line."""
+    return re.sub(r"[^\w.:/-]+", "_", str(value or "none"))[:64]
+
+
 def form_fields(questions: list[dict]) -> dict[str, dict]:
     """Every question the form keeps an answer for, under each key find_field looks up.
 
@@ -396,24 +401,31 @@ def code_key(structured_type: str | None, code: str | None) -> str:
 
 
 def find_field(fields: dict[str, dict], key: str) -> dict | None:
-    """The question for a Field: by structured type and code, else by title, else the only question
-    of a record type that has just one. A plain string is a title. Never a question of another
-    structured type, whose form component could not read the answer."""
+    """The question for a Field, see match_field."""
+    return match_field(fields, key)[0]
+
+
+def match_field(fields: dict[str, dict], key: str) -> tuple[dict | None, str]:
+    """The question for a Field and how it was found: by structured type and code, else by title,
+    else the only question of a record type that has just one. A plain string is a title. Never a
+    question of another structured type, whose form component could not read the answer."""
     if not isinstance(key, Field):
-        return fields.get(normalized(key))
-    keys = [normalized(key)]
+        question = fields.get(normalized(key))
+        return question, "title" if question else "not_found"
+    keys = [(normalized(key), "title")]
     if key.code:
-        keys.insert(0, code_key(key.structured_type, key.code))
+        found_by = "type_and_loinc" if key.structured_type else "loinc"
+        keys.insert(0, (code_key(key.structured_type, key.code), found_by))
     if key.structured_type in SINGLE_QUESTION_TYPES:
-        keys.append(code_key(key.structured_type, None))
+        keys.append((code_key(key.structured_type, None), "only_question_of_type"))
     return next(
         (
-            fields[k]
-            for k in keys
+            (fields[k], found_by)
+            for k, found_by in keys
             if k in fields
             and (fields[k].get("structured_type") or None) == key.structured_type
         ),
-        None,
+        (None, "not_found"),
     )
 
 
@@ -430,22 +442,38 @@ class Answers:
     groups: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     age_source: str | None = None
+    # Each field an answer went to and, for one that fell back to Notes, why; read by log_mapping.
+    filed: list[tuple[str, str | None]] = field(default_factory=list)
 
     def add_row(self, key: str, row: dict) -> None:
         self.rows.setdefault(key, []).append(row)
+        self.filed.append((key, None))
+
+    def add_number(self, key: str, number: float) -> None:
+        self.numbers[key] = number
+        self.filed.append((key, None))
+
+    def add_typed(self, key: str, kind: str, value: object) -> None:
+        self.typed[key] = {"type": kind, "value": value}
+        self.filed.append((key, None))
 
     def add_group_row(self, key: str, row: dict[str, str | None]) -> None:
         filled = {title: text for title, text in row.items() if text}
         if filled:
             self.groups.setdefault(key, []).append(filled)
+            self.filed.append((key, None))
 
-    def add_text(self, key: str, text: str | None) -> None:
+    def add_text(
+        self, key: str, text: str | None, *, reason: str | None = None
+    ) -> None:
         if text:
             self.texts.setdefault(key, []).append(text)
+            self.filed.append((key, reason))
 
-    def add_note(self, heading: str, text: str | None) -> None:
+    def add_note(self, heading: str, text: str | None, *, reason: str) -> None:
+        """Notes is where an item goes when it has no better place; reason is a stable code for the log."""
         if text:
-            self.add_text(NOTES, f"{heading}: {text}")
+            self.add_text(NOTES, f"{heading}: {text}", reason=reason)
 
     def counts(self) -> dict:
         return {
@@ -467,6 +495,10 @@ class Builder:
     fields: dict[str, dict]
     answers: Answers
     authored_on: str
+    session_id: str = ""
+    note_id: str = ""
+    # How the current item's medicine got its code, for log_mapping.
+    medicine_match: str = ""
     sections: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
@@ -481,15 +513,25 @@ class Builder:
 
     def add_bundle(self, bundle: fhir.Bundle) -> None:
         self.sections = section_codes(bundle)
+        # The ScribeDocument the note is saved as, where the item can be read; vtt1 sends no session id.
+        self.note_id = str(bundle.document_id)
         for title, text in section_texts(bundle):
+            start = len(self.answers.filed)
             self.add_heading_text(title, text)
+            self.log_mapping("Composition[narrative]", bundle.id, start)
         for index, entry in enumerate(bundle.entry):
             resource_type = entry.resource.get("resourceType", "")
             if resource_type in IGNORED_RESOURCES | {"Organization", "Composition"}:
                 continue
             reader = READERS.get(resource_type)
+            source = f"{log_safe(resource_type)}[{self.kind_of(entry)}]"
+            start = len(self.answers.filed)
+            self.medicine_match = ""
             if reader is None:
                 self.answers.skipped.append(resource_type)
+                self.log_mapping(
+                    source, entry.resource.get("id"), start, "unsupported_resource"
+                )
                 continue
             try:
                 reader(self, entry)
@@ -501,6 +543,65 @@ class Builder:
                         include_url=False, include_input=False, include_context=False
                     ),
                 ) from e
+            self.log_mapping(source, entry.resource.get("id"), start)
+
+    def kind_of(self, entry: fhir.Entry) -> str:
+        """What sorts an item among those of its resource type: its category codes, else its section."""
+        categories = entry.resource.get("category")
+        codes = []
+        for category in categories if isinstance(categories, list) else [categories]:
+            if isinstance(category, str):
+                codes.append(category)
+            elif isinstance(category, dict):
+                codes += [
+                    c["code"]
+                    for c in category.get("coding") or []
+                    if isinstance(c, dict) and c.get("code")
+                ]
+        if codes:
+            return ",".join(log_safe(c) for c in codes)
+        section = self.section_of(entry)
+        return f"section:{log_safe(section)}" if section else "none"
+
+    def log_mapping(
+        self, source: str, item: object, start: int, reason: str = "nothing_to_file"
+    ) -> None:
+        """One line per question an item went to, as structured type + LOINC code.
+
+        Never the item's own code, name or text: beside the encounter id they say what the patient has.
+        """
+        context = f"{self.medicine_match} " if self.medicine_match else ""
+        context += (
+            f"step=map_item item={log_safe(item)} note_id={self.note_id} "
+            f"session_id={log_safe(self.session_id)} "
+            f"user_id={self.user.external_id} encounter_id={self.encounter_id} "
+            f"facility_id={self.encounter.facility.external_id}"
+        )
+        # An item can add several lines to one question; that is one mapping.
+        filed = list(dict.fromkeys(self.answers.filed[start:]))
+        if not filed:
+            logger.info(
+                "vaarta skipped %s -> none status=skipped reason=%s %s",
+                source,
+                reason,
+                context,
+            )
+        for key, why in filed:
+            question, found_by = match_field(self.fields, key)
+            if question is None:
+                # draft_responses puts the content in Notes.
+                question, why = find_field(self.fields, NOTES) or {}, "field_not_found"
+            logger.info(
+                'vaarta mapped %s -> %s+%s "%s" found_by=%s status=%s%s %s',
+                source,
+                question.get("structured_type") or "none",
+                (question.get("code") or {}).get("code") or "none",
+                question.get("text") or "none",
+                found_by,
+                "notes" if why else "mapped",
+                f" reason={why}" if why else "",
+                context,
+            )
 
     def section_of(self, entry: fhir.Entry) -> str | None:
         """The section listing this entry, by its fullUrl, urn:uuid:<id> or Type/<id>."""
@@ -524,13 +625,13 @@ class Builder:
         if normalized(heading) in ADMISSION_HEADINGS and text:
             if not NEGATED.match(text):
                 # The form shows Admission Notes only once admission is recommended.
-                self.answers.typed[ADMISSION] = {"type": "boolean", "value": True}
+                self.answers.add_typed(ADMISSION, "boolean", True)
                 self.answers.add_text(ADMISSION_NOTES, text)
                 return
         if key := self.heading_question(heading):
             self.answers.add_text(key, text)
         else:
-            self.answers.add_note(heading, text)
+            self.answers.add_note(heading, text, reason="no_question_for_heading")
 
     def referral(self, text: str | None) -> None:
         """One Referral row; text that is not doctor, specialty and reason goes whole to Reason."""
@@ -573,7 +674,9 @@ class Builder:
             key, kind, category = CHIEF_COMPLAINT, "symptom", "problem_list_item"
         else:
             self.answers.add_note(
-                "Condition", joined(condition.code.label, note_text(condition.note))
+                "Condition",
+                joined(condition.code.label, note_text(condition.note)),
+                reason="unknown_category",
             )
             return
         default_verification = (
@@ -602,7 +705,11 @@ class Builder:
         """A symptom or diagnosis row, as CARE's form builds one; without a full code it goes to Notes."""
         code = full_code(concept, CONDITION_VALUESET)
         if code is None:
-            self.answers.add_note(self.question_text(key), joined(concept.label, note))
+            self.answers.add_note(
+                self.question_text(key),
+                joined(concept.label, note),
+                reason="no_accepted_code",
+            )
             return
         row = {
             "code": code,
@@ -629,7 +736,9 @@ class Builder:
         note = joined(reaction_text(allergy), note_text(allergy.note))
         if not self.allergy_row(allergy, note):
             self.answers.add_note(
-                self.question_text(ALLERGIES), joined(allergy.code.label, note)
+                self.question_text(ALLERGIES),
+                joined(allergy.code.label, note),
+                reason="no_accepted_code",
             )
 
     def allergy_row(self, allergy: fhir.AllergyIntolerance, note: str) -> bool:
@@ -674,6 +783,7 @@ class Builder:
             self.answers.add_note(
                 "Drug allergy ruled out",
                 joined(allergy.code.label, note_text(allergy.note)),
+                reason="ruled_out",
             )
             return
         clinical = care_status(allergy.clinical_status, ALLERGY_CLINICAL, "active")
@@ -701,6 +811,7 @@ class Builder:
     def medication_statement(self, entry: fhir.Entry) -> None:
         statement = fhir.MedicationStatement.model_validate(entry.resource)
         code = full_code(statement.medication.concept, MEDICATION_VALUESET)
+        self.medicine_match = medicine_match(statement.medication.concept, code)
         dosage = joined(*(d.text for d in statement.dosage))
         reasons = ", ".join(r.concept.label for r in statement.reason)
         note = brand_note(
@@ -713,6 +824,7 @@ class Builder:
             self.answers.add_note(
                 self.question_text(MEDICATION_HISTORY),
                 joined(statement.medication.concept.label, dosage, note),
+                reason="no_accepted_code",
             )
             return
         self.answers.add_row(
@@ -735,11 +847,13 @@ class Builder:
             else fhir.Dosage()
         )
         code = full_code(request.medication.concept, MEDICATION_VALUESET)
+        self.medicine_match = medicine_match(request.medication.concept, code)
         note = brand_note(request.medication.concept, code, note_text(request.note))
         if code is None:
             self.answers.add_note(
                 self.question_text(PRESCRIBED_MEDICATIONS),
                 joined(request.medication.concept.label, dosage.text, note),
+                reason="no_accepted_code",
             )
             return
         self.answers.add_row(
@@ -784,7 +898,11 @@ class Builder:
                 if snomed & SNOMED_INVESTIGATIONS
                 else "Procedure advice"
             )
-            self.answers.add_note(heading, joined(title, note))
+            self.answers.add_note(
+                heading,
+                joined(title, note),
+                reason="no_facility_test" if code else "no_accepted_code",
+            )
             return
         key = (
             PRESCRIBED_INVESTIGATIONS
@@ -838,7 +956,11 @@ class Builder:
                 )
             case "vital-signs":
                 if not self.vital(observation):
-                    self.answers.add_note("Vital signs", observation_text(observation))
+                    self.answers.add_note(
+                        "Vital signs",
+                        observation_text(observation),
+                        reason="vital_not_readable",
+                    )
             case "exam":
                 if is_absent(observation):
                     # A symptom the patient denies is a review-of-systems negative, not an exam finding.
@@ -854,7 +976,11 @@ class Builder:
             case "social-history":
                 self.social_history(observation)
             case _:
-                self.answers.add_note("Observation", observation_text(observation))
+                self.answers.add_note(
+                    "Observation",
+                    observation_text(observation),
+                    reason="unknown_category",
+                )
 
     def social_history(self, observation: fhir.Observation) -> None:
         """A habit fills its Current / Former / Never choice when the value says so clearly; the rest goes to its details."""
@@ -867,7 +993,11 @@ class Builder:
             if self.heading_question(label):
                 self.add_heading_text(label, observation_value(observation) or label)
             else:
-                self.answers.add_note("Social history", observation_text(observation))
+                self.answers.add_note(
+                    "Social history",
+                    observation_text(observation),
+                    reason="no_question_for_heading",
+                )
             return
         status = habit_status(observation)
         value = observation_value(observation)
@@ -885,8 +1015,8 @@ class Builder:
             match = BLOOD_PRESSURE_TEXT.match(observation.value_string or "")
             if not match:
                 return self.blood_pressure_components(observation)
-            self.answers.numbers[SYSTOLIC] = int(match.group(1))
-            self.answers.numbers[DIASTOLIC] = int(match.group(2))
+            self.answers.add_number(SYSTOLIC, int(match.group(1)))
+            self.answers.add_number(DIASTOLIC, int(match.group(2)))
             return True
         spec = next((v for v in VITALS if codes & v.loinc or name in v.names), None)
         quantity = observation.value_quantity
@@ -897,7 +1027,7 @@ class Builder:
             value, unit = round((value - 32) * 5 / 9, 1), "cel"
         if unit and unit not in spec.units:
             return False
-        self.answers.numbers[spec.key] = int(value) if spec.integer else value
+        self.answers.add_number(spec.key, int(value) if spec.integer else value)
         return True
 
     def blood_pressure_components(self, observation: fhir.Observation) -> bool:
@@ -912,8 +1042,8 @@ class Builder:
                     values[coding.code] = quantity.value
         if len(values) != 2:
             return False
-        self.answers.numbers[SYSTOLIC] = values[SYSTOLIC_LOINC]
-        self.answers.numbers[DIASTOLIC] = values[DIASTOLIC_LOINC]
+        self.answers.add_number(SYSTOLIC, values[SYSTOLIC_LOINC])
+        self.answers.add_number(DIASTOLIC, values[DIASTOLIC_LOINC])
         return True
 
     def family_history(self, entry: fhir.Entry) -> None:
@@ -943,7 +1073,9 @@ class Builder:
         label = procedure.code.label
         if code is None:
             self.answers.add_note(
-                self.question_text(PROCEDURES_PERFORMED), joined(label, note)
+                self.question_text(PROCEDURES_PERFORMED),
+                joined(label, note),
+                reason="no_accepted_code",
             )
             return
         if normalized(label) != normalized(code["display"]):
@@ -1042,6 +1174,25 @@ def full_code(concept: fhir.CodeableConcept, valueset_slug: str) -> dict | None:
             "display": code["display"],
         }
     return None
+
+
+def medicine_match(concept: fhir.CodeableConcept, code: dict | None) -> str:
+    """For the log: the kind of code the scribe sent, and how full_code got from it to CARE's code.
+    Never the code or the name, which say what the patient takes."""
+    own = next((c for c in concept.coding if c.system and c.code), None)
+    if own is None:
+        sent = "none"
+    elif is_india_code(own.code):
+        sent = "snomed_india"
+    else:
+        sent = "snomed" if own.system == SNOMED else "other"
+    if code is None:
+        coded_by = "not_matched"
+    elif own is not None and code["code"] == own.code:
+        coded_by = "vaarta_code"
+    else:
+        coded_by = "brand_to_generic" if sent == "snomed_india" else "name_search"
+    return f"vaarta_code={sent} coded_by={coded_by}"
 
 
 def india_generic(code: str, valueset_slug: str) -> dict | None:
@@ -1375,6 +1526,7 @@ def build_answers(
     user: User,
     questionnaire: Questionnaire,
     authored_on: datetime,
+    session_id: str = "",
 ) -> Answers:
     answers = Answers()
     builder = Builder(
@@ -1383,6 +1535,7 @@ def build_answers(
         fields=form_fields(questionnaire.questions),
         answers=answers,
         authored_on=authored_on.isoformat(),
+        session_id=session_id,
     )
     for bundle in bundles:
         builder.add_bundle(bundle)

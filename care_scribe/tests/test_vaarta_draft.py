@@ -1106,6 +1106,150 @@ class VaartaDraftTests(CareAPITestBase):
 
         self.assertEqual(answers.groups[REFERRAL], [{"Specialty": "Cardiac opinion"}])
 
+    def mapping_lines(self, *entries: dict) -> list[str]:
+        with self.assertLogs("care_scribe.vaarta_draft", "INFO") as logs:
+            build_answers(
+                [bundle(*entries)],
+                self.encounter,
+                self.user,
+                self.questionnaire,
+                PUBLISHED,
+                "session-1",
+            )
+        return [m for r in logs.records if "step=map_item" in (m := r.getMessage())]
+
+    def test_each_item_logs_the_question_it_was_mapped_to(self, _search):
+        condition = copy.deepcopy(
+            next(
+                e
+                for e in BUNDLE["entry"]
+                if e["resource"]["resourceType"] == "Condition"
+                and "encounter-diagnosis" in json.dumps(e["resource"]["category"])
+            )
+        )
+
+        diagnosis, medicine, referral, order = self.mapping_lines(
+            condition,
+            medication_entry(),
+            self.referral_order("Referral to Cardiology"),
+            self.order("27171005", "Urinalysis"),
+        )
+
+        self.assertIn(
+            "vaarta mapped Condition[encounter-diagnosis] -> diagnosis+51848-0"
+            ' "Assessment" found_by=type_and_loinc status=mapped step=map_item',
+            diagnosis,
+        )
+        self.assertIn("-> medication_request+29551-9", medicine)
+        self.assertIn(
+            'ServiceRequest[3457005] -> none+57133-1 "Referral" found_by=loinc',
+            referral,
+        )
+        self.assertIn(
+            'ServiceRequest[103693007] -> none+48767-8 "Notes" found_by=loinc'
+            " status=notes reason=no_facility_test",
+            order,
+        )
+        for line in (diagnosis, medicine, referral, order):
+            self.assertIn("session_id=session-1", line)
+            self.assertIn(f"note_id={bundle().document_id}", line)
+            self.assertIn(f"encounter_id={self.encounter.external_id}", line)
+            self.assertIn(f"user_id={self.user.external_id}", line)
+            self.assertIn(f"facility_id={self.facility.external_id}", line)
+
+    def test_mapping_log_never_holds_the_clinical_content(self, _search):
+        order = self.order("27171005", "Urinalysis")
+        order["resource"]["id"] = "sr-1"
+        self.patient(name="Asha Rao")
+        lines = self.mapping_lines(
+            medication_entry(),
+            self.referral_order(
+                "Referral to Cardiology",
+                performer=[{"display": "Dr. Secret"}],
+                reasonCode=[{"text": "private reason"}],
+            ),
+            order,
+        )
+
+        logged = "\n".join(lines)
+        medicine = medication_entry()["resource"]["medication"]["concept"]
+        for private in (
+            "Cardiology",
+            "Dr. Secret",
+            "private reason",
+            "Urinalysis",
+            "27171005",
+            fhir.CodeableConcept.model_validate(medicine).label,
+            "Asha Rao",
+        ):
+            self.assertNotIn(private, logged)
+
+    def test_medicine_lines_say_how_the_medicine_was_coded(self, _search):
+        def medicine(*coding: dict) -> dict:
+            return medication_entry(
+                medication={"concept": {"text": "Brand X", "coding": list(coding)}}
+            )
+
+        brand = {"system": SNOMED, "code": "1234561000189101", "display": "Brand X"}
+        for coding, generic, accepted, expected in (
+            ([{"system": SNOMED, "code": "111"}], None, True, "snomed vaarta_code"),
+            ([{"system": SNOMED, "code": "111"}], None, False, "snomed name_search"),
+            ([], None, False, "none name_search"),
+            ([brand], "222", "222", "snomed_india brand_to_generic"),
+            ([brand], None, False, "snomed_india not_matched"),
+        ):
+            with (
+                self.subTest(expected),
+                mock.patch(
+                    "care_scribe.vaarta_draft.in_valueset",
+                    side_effect=lambda _slug, _system, code, ok=accepted: (
+                        ok if isinstance(ok, bool) else code == ok
+                    ),
+                ),
+                mock.patch(
+                    "care_scribe.vaarta_draft.generic_for", return_value=generic
+                ),
+                mock.patch(
+                    "care_scribe.vaarta_draft.snomed_display", return_value="Generic"
+                ),
+            ):
+                (line,) = self.mapping_lines(medicine(*coding))
+                sent, coded_by = expected.split()
+                self.assertIn(f" vaarta_code={sent} coded_by={coded_by} ", line)
+                self.assertNotIn("Brand X", line)
+                self.assertNotIn("1234561000189101", line)
+
+    def test_only_medicine_lines_say_how_they_were_coded(self, _search):
+        medicine, order = self.mapping_lines(
+            medication_entry(), self.order("27171005", "Urinalysis")
+        )
+
+        self.assertIn("coded_by=", medicine)
+        self.assertNotIn("coded_by=", order)
+
+    def test_items_that_fill_nothing_are_logged_as_skipped(self, _search):
+        unsupported, empty = self.mapping_lines(
+            {"resource": {"resourceType": "Device", "id": "a b\nfake line"}},
+            {"resource": {"resourceType": "CarePlan", "id": "cp-1"}},
+        )
+
+        self.assertIn(
+            "vaarta skipped Device[none] -> none status=skipped"
+            " reason=unsupported_resource step=map_item item=a_b_fake_line",
+            unsupported,
+        )
+        self.assertIn("reason=nothing_to_file", empty)
+
+    def test_item_whose_question_is_missing_is_logged_under_notes(self, _search):
+        self.questionnaire.questions = [
+            q for q in self.questionnaire.questions if q["text"] != "Referral"
+        ]
+
+        (line,) = self.mapping_lines(self.referral_order("Referral to Cardiology"))
+
+        self.assertIn('"Notes" found_by=not_found status=notes', line)
+        self.assertIn("reason=field_not_found", line)
+
     def test_referral_in_another_form_goes_whole_to_reason(self, _search):
         self.assertEqual(
             self.referral("See a cardiologist before admission"),
