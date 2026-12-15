@@ -7,6 +7,7 @@ from unittest import mock
 
 from care.emr.models import Questionnaire
 from care.emr.models.activity_definition import ActivityDefinition
+from care.emr.models.valueset import ValueSet
 from care.utils.tests.base import CareAPITestBase
 from model_bakery import baker
 
@@ -91,6 +92,32 @@ def drug_allergy(**resource) -> dict:
             **resource,
         }
     }
+
+
+def complaint(text: str, code: str) -> list[dict]:
+    """A chief complaint as vtt1 sends one: a Condition listed by the chief complaints section."""
+    return [
+        {
+            "resource": {
+                "resourceType": "Composition",
+                "section": [
+                    {
+                        "title": "Chief complaints",
+                        "code": {"coding": [{"code": "422843007"}]},
+                        "entry": [{"reference": "urn:uuid:c-1"}],
+                    }
+                ],
+            }
+        },
+        {
+            "fullUrl": "urn:uuid:c-1",
+            "resource": {
+                "resourceType": "Condition",
+                "id": "c-1",
+                "code": {"text": text, "coding": [{"system": SNOMED, "code": code}]},
+            },
+        },
+    ]
 
 
 def link_id(title: str) -> str:
@@ -246,6 +273,58 @@ class VaartaDraftTests(CareAPITestBase):
         )
 
         self.assertEqual(len(answers.rows[CHIEF_COMPLAINT]), 1)
+
+    def test_complaint_is_checked_against_cares_symptom_list(self, _search):
+        # CARE 3.1 keeps symptoms out of the condition list, and rejects one filed from it.
+        ValueSet.objects.filter(slug="system-symptom-code").delete()
+        ValueSet.objects.create(slug="system-symptom-code", name="Symptom")
+        self.in_valueset.side_effect = lambda slug, *_: slug == "system-symptom-code"
+
+        answers = self.answers(bundle(*complaint("Fever", "386661006")))
+
+        self.assertEqual(
+            answers.rows[CHIEF_COMPLAINT][0]["code"],
+            {"system": SNOMED, "code": "386661006", "display": "Fever"},
+        )
+
+    def test_complaint_uses_the_condition_list_before_care_3_1(self, _search):
+        ValueSet.objects.filter(slug="system-symptom-code").delete()
+        self.in_valueset.side_effect = lambda slug, *_: slug == "system-condition-code"
+
+        answers = self.answers(bundle(*complaint("Fever", "386661006")))
+
+        self.assertEqual(answers.rows[CHIEF_COMPLAINT][0]["code"]["code"], "386661006")
+
+    def test_diagnosis_is_checked_against_the_condition_list(self, _search):
+        ValueSet.objects.filter(slug="system-symptom-code").delete()
+        ValueSet.objects.create(slug="system-symptom-code", name="Symptom")
+        self.in_valueset.side_effect = lambda slug, *_: slug == "system-condition-code"
+        asthma = {
+            "resource": {
+                "resourceType": "Condition",
+                "category": [{"coding": [{"code": "encounter-diagnosis"}]}],
+                "code": {
+                    "text": "Asthma",
+                    "coding": [{"system": SNOMED, "code": "195967001"}],
+                },
+            }
+        }
+
+        answers = self.answers(bundle(asthma))
+
+        self.assertEqual(answers.rows[ASSESSMENT][0]["code"]["code"], "195967001")
+
+    def test_complaint_is_never_filed_as_a_near_match(self, search):
+        self.in_valueset.return_value = False
+        search.side_effect = None
+        search.return_value = [
+            SimpleNamespace(system=SNOMED, code="186788009", display="Q fever")
+        ]
+
+        answers = self.answers(bundle(*complaint("Fever", "386661006")))
+
+        self.assertNotIn(CHIEF_COMPLAINT, answers.rows)
+        self.assertIn("Chief Complaint: Fever", answers.texts[NOTES])
 
     def test_medications_are_prescription_rows_by_the_doctor(self, _search):
         rows = self.answers().rows[PRESCRIBED_MEDICATIONS]

@@ -40,6 +40,7 @@ from care_scribe.ingest.coding import (
     CONDITION_VALUESET,
     MEDICATION_VALUESET,
     PROCEDURE_VALUESET,
+    SYMPTOM_VALUESET,
     code_from_text,
 )
 from care_scribe.ingest.text import joined
@@ -702,9 +703,11 @@ class Builder:
     def clinical_row(
         self, key, kind, concept, *, category, clinical, verification, onset, note
     ):
-        """A symptom or diagnosis row, as CARE's form builds one; without a full code it goes to Notes."""
-        code = full_code(concept, CONDITION_VALUESET)
-        if code is None:
+        """A symptom or diagnosis row, as CARE's form builds one; without a full code it goes to Notes,
+        as does one CARE knows only by another name: "Fever" must not become "Q fever"."""
+        valueset = symptom_valueset() if kind == "symptom" else CONDITION_VALUESET
+        code = full_code(concept, valueset)
+        if code is None or not is_exact(code, concept, concept.label):
             self.answers.add_note(
                 self.question_text(key),
                 joined(concept.label, note),
@@ -1176,6 +1179,19 @@ def full_code(concept: fhir.CodeableConcept, valueset_slug: str) -> dict | None:
     return None
 
 
+def is_exact(code: dict, concept: fhir.CodeableConcept, name: str | None) -> bool:
+    """Whether full_code's answer is the scribe's own code or has that very name, not just the nearest match."""
+    own = {c.code for c in concept.coding if c.code}
+    return code["code"] in own or normalized(code["display"]) == normalized(name)
+
+
+def symptom_valueset() -> str:
+    """CARE 3.1 checks symptoms against a list of their own; before that the condition list held them."""
+    if ValueSet.objects.filter(slug=SYMPTOM_VALUESET).exists():
+        return SYMPTOM_VALUESET
+    return CONDITION_VALUESET
+
+
 def medicine_match(concept: fhir.CodeableConcept, code: dict | None) -> str:
     """For the log: the kind of code the scribe sent, and how full_code got from it to CARE's code.
     Never the code or the name, which say what the patient takes."""
@@ -1296,9 +1312,9 @@ def allergy_code(allergy: fhir.AllergyIntolerance) -> dict | None:
     )
     if code is None or "medication" not in allergy.category:
         return code
-    own = {c.code for c in allergy.code.coding if c.code}
-    if code["code"] in own or normalized(code["display"]) == normalized(substance):
+    if is_exact(code, allergy.code, substance):
         return code
+    own = {c.code for c in allergy.code.coding if c.code}
     logger.info(
         "vaarta drug allergy without a record code=%s reason=%s",
         next(iter(own), None),

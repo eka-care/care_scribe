@@ -10,6 +10,7 @@ from care.emr.models.valueset import ValueSet
 logger = logging.getLogger(__name__)
 
 CONDITION_VALUESET = "system-condition-code"
+SYMPTOM_VALUESET = "system-symptom-code"
 ALLERGY_VALUESET = "system-allergy-code"
 MEDICATION_VALUESET = "system-medication"
 OBSERVATION_VALUESET = "system-observation"
