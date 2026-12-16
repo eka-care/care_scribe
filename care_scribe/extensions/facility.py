@@ -3,6 +3,8 @@ from care.emr.registries.extensions.registry import ExtensionRegistry
 from jsonschema import ValidationError, validate
 
 EXTENSION_NAME = "care_scribe__facility"
+# The abdm plug keeps the HFR facility linked on its setup page here.
+ABDM_EXTENSION_NAME = "abdm"
 
 HFR_ID_PROPERTY = {
     "type": "string",
@@ -33,6 +35,10 @@ class FacilityExtension(PlugExtension):
         except ValidationError as e:
             raise ValueError(f"invalid {EXTENSION_NAME}: {e.message}") from e
         return data
+
+    def deserialize_extensions_retrieve(self, data, resource):
+        linked = resource.extensions.get(ABDM_EXTENSION_NAME, {}).get("facility_id")
+        return {**data, "hfr_id": linked} if linked else data
 
 
 ExtensionRegistry.register(FacilityExtension())

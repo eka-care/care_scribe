@@ -32,6 +32,7 @@ WRITERS = {
 class InvalidEntryError(Exception):
     def __init__(self, index: int, resource_type: str, errors: list):
         super().__init__(f"entry {index} ({resource_type}) is not valid")
+        self.index = index
         self.errors = errors
 
 

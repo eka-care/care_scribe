@@ -11,3 +11,6 @@ dependencies = []
 
 [tool.setuptools.packages.find]
 include = ["care_scribe*"]
+
+[tool.setuptools.package-data]
+care_scribe = ["data/*.json.gz"]

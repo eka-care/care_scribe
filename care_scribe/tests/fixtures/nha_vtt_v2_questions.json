@@ -1,0 +1,963 @@
+[
+  {
+    "id": "d3749dc6-9efb-446d-98dc-507bc7ceed97",
+    "link_id": "1",
+    "text": "Patient Demographics",
+    "type": "group",
+    "required": false,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "a4fcdfc3-81ec-45b3-9581-d006b145eb48",
+        "link_id": "1.1",
+        "text": "Name",
+        "type": "string",
+        "required": false
+      },
+      {
+        "id": "8aaa4775-4a67-4c1e-9545-d141d8c1a4f7",
+        "link_id": "1.2",
+        "text": "Date of Birth",
+        "type": "date",
+        "required": false
+      },
+      {
+        "id": "f154d7d0-484b-4d93-874e-eef732a75c8b",
+        "link_id": "1.3",
+        "text": "Age (years)",
+        "type": "integer",
+        "required": false
+      },
+      {
+        "id": "13e2b102-7af2-44f4-96fe-feea0c906622",
+        "link_id": "1.4",
+        "text": "Gender",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "Male"
+          },
+          {
+            "value": "Female"
+          },
+          {
+            "value": "Other"
+          }
+        ]
+      },
+      {
+        "id": "adc5d3a7-d629-4e4b-b7e8-1654e3c1091f",
+        "link_id": "1.5",
+        "text": "Contact",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "id": "5ba4eaba-3866-4910-af3b-ae13bcd08caf",
+    "link_id": "2",
+    "text": "Visit Information",
+    "type": "group",
+    "required": false,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "bc4cf9f2-9fc8-485a-8ec5-478f7ff3cc3e",
+        "link_id": "2.1",
+        "text": "Visit Date/Time",
+        "type": "dateTime",
+        "required": false
+      },
+      {
+        "id": "d532aa9b-7c71-4353-90a0-20d5dbf1ea98",
+        "link_id": "2.2",
+        "text": "Visit Type",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "First visit"
+          },
+          {
+            "value": "Follow-up"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "671524fe-1513-4795-85e2-1c8238e996ba",
+    "link_id": "3",
+    "text": "Chief Complaint",
+    "type": "structured",
+    "required": false,
+    "structured_type": "symptom",
+    "repeats": false,
+    "description": "Primary reason for this visit",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "10154-3",
+      "display": "Chief complaint Narrative - Reported"
+    }
+  },
+  {
+    "id": "0a70b0b4-2a27-492c-831d-5893d827e30f",
+    "link_id": "4",
+    "text": "Symptoms",
+    "type": "structured",
+    "required": false,
+    "structured_type": "symptom",
+    "repeats": false,
+    "description": "Other symptoms of the current illness not in Chief Complaint",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "75325-1",
+      "display": "Symptom"
+    }
+  },
+  {
+    "id": "2e2c84a7-67a7-4c56-8761-f5fe57ec1394",
+    "link_id": "5",
+    "text": "History of Present Illness",
+    "type": "group",
+    "required": false,
+    "questions": [
+      {
+        "id": "2ff324b7-a4cd-54a4-8760-9af4295bf6df",
+        "link_id": "5.0",
+        "text": "Narrative",
+        "type": "text",
+        "required": false,
+        "description": "The history as told; the fields below hold its parts when stated separately",
+        "code": {
+          "system": "http://loinc.org",
+          "code": "10164-2",
+          "display": "History of Present illness Narrative"
+        }
+      },
+      {
+        "id": "6f7b0116-a21e-42d9-95cc-507225203be9",
+        "link_id": "5.1",
+        "text": "Onset",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "b290deff-30e7-4366-a226-04dba5b24446",
+        "link_id": "5.2",
+        "text": "Location",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "75c54a6b-3319-45c8-826c-efddf1a2b8c1",
+        "link_id": "5.3",
+        "text": "Character",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "99b7897e-766b-43e4-9674-c492a2e1c9a9",
+        "link_id": "5.4",
+        "text": "Aggravating Factors",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "e3a826d2-3567-4290-91ae-2a84a695430e",
+        "link_id": "5.5",
+        "text": "Relieving Factors",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "d97e3d0c-ebd6-46ef-b0c6-1859fe7b0bc1",
+        "link_id": "5.6",
+        "text": "Progression",
+        "type": "text",
+        "required": false
+      },
+      {
+        "id": "b22552ba-00c1-490f-8757-0fbc0c9a2d08",
+        "link_id": "5.7",
+        "text": "Prior Treatment",
+        "type": "text",
+        "required": false
+      }
+    ]
+  },
+  {
+    "id": "e42d2467-715e-414b-927c-c680d2089210",
+    "link_id": "6",
+    "text": "Review of Systems",
+    "type": "text",
+    "required": false,
+    "description": "Positives and pertinent negatives",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "10187-3",
+      "display": "Review of systems Narrative - Reported"
+    }
+  },
+  {
+    "id": "565d3e06-8eba-4ecc-b759-86ebe6ca39fe",
+    "link_id": "7",
+    "text": "Past Medical History",
+    "type": "structured",
+    "required": false,
+    "structured_type": "diagnosis",
+    "repeats": false,
+    "description": "Chronic conditions, past surgeries and hospitalisations",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "11348-0",
+      "display": "History of Past illness Narrative"
+    }
+  },
+  {
+    "id": "7e1f5216-f161-4ac7-913c-cb2c5b757e36",
+    "link_id": "8",
+    "text": "Medication History",
+    "type": "structured",
+    "required": false,
+    "structured_type": "medication_statement",
+    "repeats": false,
+    "description": "Medicines the patient already takes",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "10160-0",
+      "display": "History of Medication use Narrative"
+    }
+  },
+  {
+    "id": "338204a0-6f5e-4198-9046-3a976848c800",
+    "link_id": "9",
+    "text": "Allergies",
+    "type": "structured",
+    "required": false,
+    "structured_type": "allergy_intolerance",
+    "repeats": false,
+    "description": "All allergies, drug allergies included, filed in the patient's record",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "48765-2",
+      "display": "Allergies and adverse reactions Document"
+    }
+  },
+  {
+    "id": "83d3a645-32ba-417e-be7e-79a736828c29",
+    "link_id": "31",
+    "text": "Drug Allergies",
+    "type": "group",
+    "required": false,
+    "repeats": true,
+    "description": "Reaction and severity per drug; the allergy itself is also filed under Allergies",
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "05bb6205-a6fa-42f8-904a-e00aeacdcb8a",
+        "link_id": "31.1",
+        "text": "Drug / Drug Class",
+        "type": "string",
+        "required": false
+      },
+      {
+        "id": "12dc38f1-6b50-4801-bbff-4316efdbbb03",
+        "link_id": "31.2",
+        "text": "Reaction",
+        "type": "string",
+        "required": false,
+        "description": "e.g. rash, swelling, breathlessness"
+      },
+      {
+        "id": "21a86862-78f6-45a9-abe7-3cca39a7ef0d",
+        "link_id": "31.3",
+        "text": "Severity",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "Mild"
+          },
+          {
+            "value": "Moderate"
+          },
+          {
+            "value": "Severe"
+          }
+        ]
+      },
+      {
+        "id": "a7d8e830-18d5-46d8-9134-7bb3ba932662",
+        "link_id": "31.4",
+        "text": "Details",
+        "type": "text",
+        "required": false,
+        "description": "When it happened and how it was confirmed"
+      }
+    ],
+    "code": {
+      "system": "http://loinc.org",
+      "code": "52472-8",
+      "display": "Allergies and Adverse Drug Reactions"
+    }
+  },
+  {
+    "id": "4711c1c1-1398-4126-ac92-baa94f350b91",
+    "link_id": "10",
+    "text": "Social History",
+    "type": "group",
+    "required": false,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "a57a97b0-2410-4b44-9357-a7587895f517",
+        "link_id": "10.1",
+        "text": "Occupation",
+        "type": "string",
+        "required": false,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "11340-7",
+          "display": "History of Occupation Narrative"
+        }
+      },
+      {
+        "id": "fe962d7c-7f07-4087-93f5-922e1734f6bd",
+        "link_id": "10.2",
+        "text": "Living Situation",
+        "type": "string",
+        "required": false
+      },
+      {
+        "id": "0b435196-e623-4b7f-9e57-7c2bc2d336d9",
+        "link_id": "10.3",
+        "text": "Diet",
+        "type": "string",
+        "required": false,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "61144-2",
+          "display": "Diet and nutrition Narrative"
+        }
+      },
+      {
+        "id": "867c274c-f052-437d-9679-97a4732918e3",
+        "link_id": "10.4",
+        "text": "Exercise",
+        "type": "string",
+        "required": false
+      }
+    ]
+  },
+  {
+    "id": "a1f65793-0ef2-4eb6-bfa3-e583b50131f3",
+    "link_id": "11",
+    "text": "Lifestyle Habits",
+    "type": "group",
+    "required": false,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "80cf6e68-99a3-4e54-9f0c-fabf3cf4e9bd",
+        "link_id": "11.1",
+        "text": "Smoking",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "Current"
+          },
+          {
+            "value": "Former"
+          },
+          {
+            "value": "Never"
+          }
+        ],
+        "code": {
+          "system": "http://loinc.org",
+          "code": "72166-2",
+          "display": "Tobacco smoking status"
+        }
+      },
+      {
+        "id": "dbdd78cf-87d9-47de-bfcb-ba58ced637ed",
+        "link_id": "11.2",
+        "text": "Smoking Details",
+        "type": "string",
+        "required": false,
+        "description": "Quantity and frequency",
+        "enable_when": [
+          {
+            "question": "11.1",
+            "operator": "equals",
+            "answer": "Current"
+          },
+          {
+            "question": "11.1",
+            "operator": "equals",
+            "answer": "Former"
+          }
+        ],
+        "enable_behavior": "any",
+        "disabled_display": "hidden",
+        "code": {
+          "system": "http://loinc.org",
+          "code": "11367-0",
+          "display": "History of Tobacco use"
+        }
+      },
+      {
+        "id": "d4444e6e-6b2d-47ce-8009-f27bd3209296",
+        "link_id": "11.3",
+        "text": "Tobacco Chewing",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "Current"
+          },
+          {
+            "value": "Former"
+          },
+          {
+            "value": "Never"
+          }
+        ]
+      },
+      {
+        "id": "75331160-772d-41e2-8d04-07307c5ec79e",
+        "link_id": "11.4",
+        "text": "Tobacco Chewing Details",
+        "type": "string",
+        "required": false,
+        "description": "Quantity and frequency",
+        "enable_when": [
+          {
+            "question": "11.3",
+            "operator": "equals",
+            "answer": "Current"
+          },
+          {
+            "question": "11.3",
+            "operator": "equals",
+            "answer": "Former"
+          }
+        ],
+        "enable_behavior": "any",
+        "disabled_display": "hidden"
+      },
+      {
+        "id": "8d966c7b-02c1-40a2-bd16-58c5c902f062",
+        "link_id": "11.5",
+        "text": "Alcohol",
+        "type": "choice",
+        "required": false,
+        "answer_option": [
+          {
+            "value": "Current"
+          },
+          {
+            "value": "Former"
+          },
+          {
+            "value": "Never"
+          }
+        ],
+        "code": {
+          "system": "http://loinc.org",
+          "code": "11331-6",
+          "display": "History of Alcohol use"
+        }
+      },
+      {
+        "id": "b6d5eb79-c186-45d2-85d2-3bd588fd6837",
+        "link_id": "11.6",
+        "text": "Alcohol Details",
+        "type": "string",
+        "required": false,
+        "description": "Quantity and frequency",
+        "enable_when": [
+          {
+            "question": "11.5",
+            "operator": "equals",
+            "answer": "Current"
+          },
+          {
+            "question": "11.5",
+            "operator": "equals",
+            "answer": "Former"
+          }
+        ],
+        "enable_behavior": "any",
+        "disabled_display": "hidden",
+        "code": {
+          "system": "http://loinc.org",
+          "code": "11330-8",
+          "display": "History of Alcohol use Narrative"
+        }
+      },
+      {
+        "id": "8d2f204f-4591-4cf3-8527-f7610fde14f4",
+        "link_id": "11.7",
+        "text": "Other Substance Use",
+        "type": "text",
+        "required": false,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "11343-1",
+          "display": "History of Other nonmedical drug use"
+        }
+      }
+    ]
+  },
+  {
+    "id": "2d0eb663-3b1d-47ec-ad68-77d72ea3a07c",
+    "link_id": "12",
+    "text": "Family History",
+    "type": "text",
+    "required": false,
+    "description": "One line per relative and condition",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "10157-6",
+      "display": "History of family member diseases Narrative"
+    }
+  },
+  {
+    "id": "26bece8c-2115-4b1e-b172-61126d725f96",
+    "link_id": "13",
+    "text": "Travel History",
+    "type": "text",
+    "required": false,
+    "code": {
+      "system": "http://loinc.org",
+      "code": "10182-4",
+      "display": "History of Travel Narrative"
+    }
+  },
+  {
+    "id": "4189c62d-4c4f-4a76-947e-373914b58ceb",
+    "link_id": "14",
+    "text": "Vaccination History",
+    "type": "text",
+    "required": false,
+    "code": {
+      "system": "http://loinc.org",
+      "code": "11369-6",
+      "display": "History of Immunization Narrative"
+    }
+  },
+  {
+    "id": "07fc141e-aa44-421c-a239-32aa5c1caa32",
+    "link_id": "15",
+    "text": "Vital Signs",
+    "type": "group",
+    "required": false,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "337a66b1-d286-4c86-9054-e391aefae082",
+        "link_id": "15.1",
+        "text": "Body Temperature (Cel)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "8310-5",
+          "display": "Body temperature"
+        }
+      },
+      {
+        "id": "7ba6a905-dabe-48f0-af36-3ad153727f25",
+        "link_id": "15.2",
+        "text": "Pulse Rate (/min)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "8867-4",
+          "display": "Heart rate"
+        }
+      },
+      {
+        "id": "b532b1d5-70c7-446f-b749-a690a94bc402",
+        "link_id": "15.3",
+        "text": "Respiratory Rate (/min)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "9279-1",
+          "display": "Respiratory rate"
+        }
+      },
+      {
+        "id": "471d4f45-3315-485c-9619-a76dc7a44a41",
+        "link_id": "15.4",
+        "text": "Blood Pressure",
+        "type": "group",
+        "required": false,
+        "is_component": true,
+        "styling_metadata": {
+          "containerClasses": "grid grid-cols-2"
+        },
+        "questions": [
+          {
+            "id": "af96ee46-2d4d-4f57-9e2f-976b6729507e",
+            "link_id": "15.4.1",
+            "text": "Systolic Blood Pressure (mm[Hg])",
+            "type": "decimal",
+            "required": false,
+            "is_observation": true,
+            "code": {
+              "system": "http://loinc.org",
+              "code": "8480-6",
+              "display": "Systolic blood pressure"
+            }
+          },
+          {
+            "id": "245b034e-7f56-4643-8085-5c78de757039",
+            "link_id": "15.4.2",
+            "text": "Diastolic Blood Pressure (mm[Hg])",
+            "type": "decimal",
+            "required": false,
+            "is_observation": true,
+            "code": {
+              "system": "http://loinc.org",
+              "code": "8462-4",
+              "display": "Diastolic blood pressure"
+            }
+          }
+        ],
+        "code": {
+          "system": "http://loinc.org",
+          "code": "85354-9",
+          "display": "Blood pressure panel with all children optional"
+        }
+      },
+      {
+        "id": "43b71db4-8b14-4a10-96a8-9e7c4a9970f7",
+        "link_id": "15.5",
+        "text": "Oxygen Saturation (%)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "59408-5",
+          "display": "Oxygen saturation in Arterial blood by Pulse oximetry"
+        }
+      },
+      {
+        "id": "9639d001-84e7-4f64-9080-5d6cb0bbfa4e",
+        "link_id": "15.6",
+        "text": "Height (cm)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "8302-2",
+          "display": "Body height"
+        }
+      },
+      {
+        "id": "8f443473-0cb8-44bf-8ae8-346e54621797",
+        "link_id": "15.7",
+        "text": "Weight (kg)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "29463-7",
+          "display": "Body weight"
+        }
+      },
+      {
+        "id": "6cb4becb-4b53-49be-8469-e8d7aa088a63",
+        "link_id": "15.8",
+        "text": "BMI (kg/m2)",
+        "type": "decimal",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "39156-5",
+          "display": "Body mass index (BMI) [Ratio]"
+        }
+      },
+      {
+        "id": "0bdfca9e-4867-440d-a6aa-3d3ed02f1979",
+        "link_id": "15.9",
+        "text": "Pain Score (0-10)",
+        "type": "integer",
+        "required": false,
+        "is_observation": true,
+        "code": {
+          "system": "http://loinc.org",
+          "code": "72514-3",
+          "display": "Pain severity - 0-10 verbal numeric rating [Score] - Reported"
+        }
+      }
+    ]
+  },
+  {
+    "id": "b6c7ee59-29ab-451d-be93-a1d37a7b5af4",
+    "link_id": "16",
+    "text": "Physical Examination",
+    "type": "text",
+    "required": false,
+    "description": "One finding per line, including pertinent negatives",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "29545-1",
+      "display": "Physical findings Narrative"
+    }
+  },
+  {
+    "id": "58a0a6bf-cf9d-4170-bc3b-67ed9bdea2d8",
+    "link_id": "17",
+    "text": "Laboratory/Diagnostic Results",
+    "type": "text",
+    "required": false,
+    "description": "Results discussed for this visit",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "30954-2",
+      "display": "Relevant diagnostic tests/laboratory data Narrative"
+    }
+  },
+  {
+    "id": "555c34c5-3c69-4d3e-83b1-b370ff8f6c95",
+    "link_id": "18",
+    "text": "Past Investigations",
+    "type": "text",
+    "required": false,
+    "description": "Older reports, with dates when stated"
+  },
+  {
+    "id": "e13c5364-6d7a-4bb0-847a-1b9cbd0efcf0",
+    "link_id": "19",
+    "text": "Assessment",
+    "type": "structured",
+    "required": false,
+    "structured_type": "diagnosis",
+    "repeats": false,
+    "description": "Diagnoses and clinical impressions",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "51848-0",
+      "display": "Evaluation note"
+    }
+  },
+  {
+    "id": "f18a00a1-27b0-4e58-9b0b-07bbeb605420",
+    "link_id": "20",
+    "text": "Clinical Reasoning",
+    "type": "text",
+    "required": false
+  },
+  {
+    "id": "68d619a7-da1c-42d2-b872-c8f47adcd90f",
+    "link_id": "21",
+    "text": "Prescribed Medications",
+    "type": "structured",
+    "required": false,
+    "structured_type": "medication_request",
+    "repeats": false,
+    "code": {
+      "system": "http://loinc.org",
+      "code": "29551-9",
+      "display": "Medication prescribed Narrative"
+    }
+  },
+  {
+    "id": "9ab5b647-c9e0-45f4-86be-950ca95bf5ed",
+    "link_id": "22",
+    "text": "Prescribed Investigations",
+    "type": "structured",
+    "required": false,
+    "structured_type": "service_request",
+    "repeats": false
+  },
+  {
+    "id": "2a3d9821-48ca-4f86-9202-23101b736eba",
+    "link_id": "23",
+    "text": "Prescribed Procedures",
+    "type": "structured",
+    "required": false,
+    "structured_type": "service_request",
+    "repeats": false,
+    "description": "Procedures with their own schedule, not tied to the admission"
+  },
+  {
+    "id": "c3c3ff8c-c491-4515-b082-dd37e88db3d6",
+    "link_id": "24",
+    "text": "IP Admission",
+    "type": "group",
+    "required": false,
+    "questions": [
+      {
+        "id": "8c2a4836-f362-4fad-93fd-aff838b51060",
+        "link_id": "24.1",
+        "text": "Admission Recommended",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "id": "982c487a-8d28-482e-bb35-d75fed0d4e1e",
+        "link_id": "24.2",
+        "text": "Procedures During Admission",
+        "type": "text",
+        "required": false,
+        "enable_when": [
+          {
+            "question": "24.1",
+            "operator": "equals",
+            "answer": true
+          }
+        ],
+        "enable_behavior": "all",
+        "disabled_display": "hidden"
+      },
+      {
+        "id": "e5594706-77f8-44d8-a1c6-afd418c23f90",
+        "link_id": "24.3",
+        "text": "Admission Notes",
+        "type": "text",
+        "required": false,
+        "description": "Reason, urgency, ward, observation period, expected stay, preparation, procedure timing",
+        "enable_when": [
+          {
+            "question": "24.1",
+            "operator": "equals",
+            "answer": true
+          }
+        ],
+        "enable_behavior": "all",
+        "disabled_display": "hidden"
+      }
+    ]
+  },
+  {
+    "id": "ee2323be-8041-4d7d-8236-3007b0cb5327",
+    "link_id": "25",
+    "text": "Prescribed Vaccinations",
+    "type": "text",
+    "required": false,
+    "description": "Vaccine and schedule"
+  },
+  {
+    "id": "f149f941-64f1-4e2f-b4c6-2443e9766960",
+    "link_id": "26",
+    "text": "Procedures Performed",
+    "type": "structured",
+    "required": false,
+    "description": "Procedures done at this visit, with findings, outcome and complications",
+    "structured_type": "procedure",
+    "repeats": false,
+    "code": {
+      "system": "http://loinc.org",
+      "code": "29554-3",
+      "display": "Procedure Narrative"
+    }
+  },
+  {
+    "id": "08ae03ac-5a57-4e85-861e-e18980a7abaf",
+    "link_id": "27",
+    "text": "Advice",
+    "type": "text",
+    "required": false,
+    "description": "Home care, diet, activity and general warning signs",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "69730-0",
+      "display": "Instructions"
+    }
+  },
+  {
+    "id": "9c422799-34a3-4082-acc5-e1df041924de",
+    "link_id": "28",
+    "text": "Follow-up",
+    "type": "text",
+    "required": false,
+    "description": "One return visit per line: when, then what to bring or do",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "18776-5",
+      "display": "Plan of care note"
+    }
+  },
+  {
+    "id": "c62cbbcd-74fd-49b2-b660-b98eb43f7fa0",
+    "link_id": "29",
+    "text": "Referral",
+    "type": "group",
+    "required": false,
+    "repeats": true,
+    "styling_metadata": {
+      "containerClasses": "grid grid-cols-2"
+    },
+    "questions": [
+      {
+        "id": "77a966ed-5d7e-44b6-9cdc-774d02cd194c",
+        "link_id": "29.1",
+        "text": "Doctor",
+        "type": "string",
+        "required": false
+      },
+      {
+        "id": "fc5ed183-ea9f-4763-ba2d-94791f7e93fc",
+        "link_id": "29.2",
+        "text": "Specialty",
+        "type": "string",
+        "required": false
+      },
+      {
+        "id": "adcc1931-07f1-43d6-8b8c-e049349d3dfe",
+        "link_id": "29.3",
+        "text": "Reason",
+        "type": "text",
+        "required": false
+      }
+    ],
+    "code": {
+      "system": "http://loinc.org",
+      "code": "57133-1",
+      "display": "Referral note"
+    }
+  },
+  {
+    "id": "6009ecce-5793-4f41-9181-9be81aa5fa53",
+    "link_id": "30",
+    "text": "Notes",
+    "type": "text",
+    "required": false,
+    "description": "Medically relevant information not captured elsewhere",
+    "code": {
+      "system": "http://loinc.org",
+      "code": "48767-8",
+      "display": "Annotation comment [Interpretation] Narrative"
+    }
+  }
+]

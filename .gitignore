@@ -1,3 +1,8 @@
 __pycache__/
 *.egg-info/
 .ruff_cache/
+
+# Local debugging: latest Vaarta FHIR dump (holds patient data) and the code that writes it
+care_scribe/local_fhir_dump.py
+vaarta-latest-fhir.json
+vaarta-latest-fhir.tmp
