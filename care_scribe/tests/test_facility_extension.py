@@ -59,6 +59,36 @@ class FacilityExtensionTest(CareAPITestBase):
 
         self.assertEqual(resp.data["extensions"][EXTENSION_NAME], {})
 
+    def test_retrieve_hfr_id_with_the_abdm_plug(self):
+        own = {"hfr_id": "IN1410000232"}
+        cases = [
+            (
+                "uses the linked facility",
+                {},
+                "IN2410013685",
+                {"hfr_id": "IN2410013685"},
+            ),
+            (
+                "prefers the linked facility",
+                own,
+                "IN2410013685",
+                {"hfr_id": "IN2410013685"},
+            ),
+            ("keeps its own id when none is linked", own, "", own),
+            ("stays empty when neither is set", {}, "", {}),
+        ]
+        for name, stored, linked, want in cases:
+            with self.subTest(name):
+                self.facility.extensions = {
+                    EXTENSION_NAME: stored,
+                    "abdm": {"facility_id": linked},
+                }
+                self.facility.save(update_fields=["extensions"])
+
+                resp = self.retrieve()
+
+                self.assertEqual(resp.data["extensions"][EXTENSION_NAME], want)
+
     def test_command_keeps_other_extensions(self):
         self.facility.extensions = {"core": {"alternate_id": "ALT1"}}
         self.facility.save(update_fields=["extensions"])
